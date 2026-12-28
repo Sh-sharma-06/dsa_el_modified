@@ -1,0 +1,13 @@
+
+added 267 packages in 20s
+npm.cmd : npm notice
+At line:2 char:1
++ npm.cmd ci --no-audit --no-fund 2>&1 | Tee-Object ../docs/raw/t10b_np ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (npm notice:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+npm notice New major version of npm available! 11.13.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

@@ -1,0 +1,16 @@
+{
+  "moves": [
+    {
+      "time_min": 360,
+      "bus": 0,
+      "from_route": 0,
+      "to_route": 1,
+      "entry_stop": 3,
+      "entry_stop_name": "Gandhi Bazaar, Basavanagudi",
+      "deadhead_s": 499.0945486916778,
+      "astar_nodes": 6127,
+      "kind": "manual",
+      "cancelled": false
+    }
+  ]
+}

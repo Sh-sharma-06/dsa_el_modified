@@ -1,0 +1,284 @@
+.crowd-panel {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.crowd-panel .panel-card {
+  min-width: 0;
+}
+
+.crowd-panel label,
+.road-picker label,
+.popup-card label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.25rem 0.7rem 0.25rem 0;
+}
+
+.crowd-panel fieldset {
+  border: 0;
+  padding: 0.35rem 0;
+  margin: 0.35rem 0;
+  min-width: 0;
+}
+
+.crowd-panel legend,
+.crowd-panel h4 {
+  font-weight: 650;
+}
+
+.crowd-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.crowd-fields label {
+  flex-direction: column;
+  align-items: start;
+}
+
+.crowd-fields input,
+.popup-card input[type='number'] {
+  width: 6rem;
+}
+
+.crowd-panel input,
+.crowd-panel select,
+.road-picker select {
+  max-width: 100%;
+  font: inherit;
+}
+
+.crowd-panel table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.crowd-table {
+  overflow: auto;
+  max-width: 100%;
+}
+
+.crowd-panel th,
+.crowd-panel td {
+  padding: 0.45rem;
+  text-align: right;
+  border-bottom: 1px solid #bbc9d3;
+}
+
+.crowd-summary {
+  border-left: 3px solid #087f72;
+  padding: 0.65rem;
+  background: #edf7f5;
+}
+
+.crowd-toast {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background: #fff1ee;
+  border-left: 4px solid #b33925;
+  padding: 0.65rem;
+  color: #722514;
+}
+
+.map-wrapper {
+  position: relative;
+}
+
+.map-mode-bar {
+  position: absolute;
+  top: 0.75rem;
+  left: 3.25rem;
+  z-index: 700;
+  display: flex;
+  gap: 0.5rem;
+}
+
+.map-toast {
+  position: absolute;
+  bottom: 1rem;
+  right: 1rem;
+  z-index: 800;
+  max-width: min(24rem, 80%);
+}
+
+.road-picker {
+  position: absolute;
+  z-index: 700;
+  top: 0.75rem;
+  right: 0.75rem;
+  background: #ffffff;
+  color: #182b3a;
+  padding: 0.7rem;
+  max-width: min(24rem, 78%);
+  max-height: 70%;
+  overflow: auto;
+  border-radius: 0.45rem;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.22);
+}
+
+.road-edge-list {
+  list-style: none;
+  margin: 0.4rem 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.road-edge-item {
+  font-size: 0.8rem;
+}
+
+.road-block-card--selected {
+  border-color: #d97706;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.2);
+}
+
+.block-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  background: rgba(15, 23, 42, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.block-dialog {
+  width: min(36rem, 100%);
+  max-height: 90vh;
+  overflow: auto;
+}
+
+.block-dialog__fields {
+  border: 0;
+  padding: 0;
+  margin: 0 0 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.popup-section {
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.crowd-panel button,
+.road-picker button,
+.popup-card button {
+  cursor: pointer;
+  padding: 0.35rem 0.65rem;
+}
+
+.crowd-panel button:disabled {
+  cursor: wait;
+}
+
+.crowd-panel p {
+  line-height: 1.45;
+}
+
+.od-heatmap-table .heat-cell {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.od-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  margin-bottom: 0.5rem;
+}
+
+.od-legend-swatch {
+  display: inline-block;
+  width: 1.5rem;
+  height: 0.85rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 2px;
+}
+
+.route-multiselect {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.8rem;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.bus-marker-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.bus-marker-wrap--near-full .bus-marker-pill {
+  outline: 2px solid #dc2626;
+}
+
+.bus-load {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  background: #ffffff;
+  color: #182b3a;
+  font: 600 10px/1.1 sans-serif;
+  padding: 1px 3px;
+  border-radius: 2px;
+  border: 1px solid #cbd5e1;
+  white-space: nowrap;
+}
+
+.bus-load-track {
+  display: block;
+  width: 36px;
+  height: 5px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.bus-load-fill {
+  display: block;
+  height: 100%;
+  background: #0072b2;
+}
+
+.bus-load-fill--near-full {
+  background: #dc2626;
+}
+
+.bus-near-full-badge {
+  display: inline-block;
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+  border-radius: 999px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.primary-tabs {
+  flex-wrap: wrap;
+}

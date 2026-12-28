@@ -1,0 +1,1 @@
+{"block_id":1,"scheduled_min":360,"until_min":420,"edge":3614,"reason":"construction","text":"Road works","impact":[{"route":0,"leg":0,"old_time_s":1158.799306498061,"new_time_s":1167.2316267139452,"delta_s":8.4323202158841468,"found":true,"nodes_explored":1052}]}

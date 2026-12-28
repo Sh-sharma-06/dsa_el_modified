@@ -1,0 +1,16 @@
+FAIL GET /api/health -> network error: fetch failed
+FAIL GET /api/config -> network error: fetch failed
+FAIL GET /api/graph -> network error: fetch failed
+FAIL GET /api/stops -> network error: fetch failed
+FAIL GET /api/routes -> network error: fetch failed
+FAIL GET /api/geometry -> network error: fetch failed
+FAIL GET /api/state -> network error: fetch failed
+FAIL GET /api/bus/0 -> network error: fetch failed
+FAIL GET /api/schedule?from=360&to=480&route=-1 -> network error: fetch failed
+FAIL GET /api/tree -> network error: fetch failed
+FAIL GET /api/demand/forecast?stop=3 -> network error: fetch failed
+FAIL GET /api/metrics -> network error: fetch failed
+FAIL GET /api/alerts -> network error: fetch failed
+FAIL GET /api/history -> network error: fetch failed
+FAIL GET /api/eval -> network error: fetch failed
+FAIL GET /api/stops -> network error: fetch failed

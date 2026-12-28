@@ -1,0 +1,40 @@
+[RUN ] test_old_behavior_demand_match
+[PASS] test_old_behavior_demand_match
+[RUN ] test_queue_policy_reacts_to_backlog
+[PASS] test_queue_policy_reacts_to_backlog
+[RUN ] test_nowcast_in_sim_adapts_stop_multiplier
+  stop 0: e_s=5.5833 t_s=6.6389 r_s=1.1273 obs_mean=1.1713 se=0.0273 tol=0.3000
+  stop 1: e_s=6.5000 t_s=19.9166 r_s=2.4567 obs_mean=2.4636 se=0.0456 tol=0.3000
+  stop 2: e_s=6.8333 t_s=6.6389 r_s=0.9796 obs_mean=0.9550 se=0.0255 tol=0.3000
+  stop 3: e_s=6.5000 t_s=6.6389 r_s=1.0151 obs_mean=1.0151 se=0.0245 tol=0.3000
+  stop 4: e_s=6.4167 t_s=6.6389 r_s=1.0243 obs_mean=0.9999 se=0.0265 tol=0.3000
+  stop 5: e_s=6.5833 t_s=6.6389 r_s=1.0060 obs_mean=0.9820 se=0.0283 tol=0.3000
+  stop 6: e_s=6.2500 t_s=6.6389 r_s=1.0434 obs_mean=1.0471 se=0.0204 tol=0.3000
+  stop 7: e_s=6.2500 t_s=6.6389 r_s=1.0434 obs_mean=1.0002 se=0.0321 tol=0.3000
+[PASS] test_nowcast_in_sim_adapts_stop_multiplier
+[RUN ] test_nowcast_anomaly_independence
+[PASS] test_nowcast_anomaly_independence
+[RUN ] test_nowcast_toggle_and_errors
+[PASS] test_nowcast_toggle_and_errors
+[RUN ] test_move_reason_matrix_dump
+[PASS] test_move_reason_matrix_dump
+[RUN ] test_move_reason_astar_dump
+[PASS] test_move_reason_astar_dump
+[RUN ] test_move_reason_astar_cancel_vs_matrix
+[PASS] test_move_reason_astar_cancel_vs_matrix
+[RUN ] test_move_reason_astar_drain
+[PASS] test_move_reason_astar_drain
+[RUN ] test_move_reason_controller_queue_vs_marginal
+[PASS] test_move_reason_controller_queue_vs_marginal
+[RUN ] test_controller_returns_buses_after_queue_clears
+[PASS] test_controller_returns_buses_after_queue_clears
+[RUN ] test_move_reason_anomaly_dispatch
+[PASS] test_move_reason_anomaly_dispatch
+[RUN ] test_move_reason_ring_and_destroy
+[PASS] test_move_reason_ring_and_destroy
+[RUN ] test_deadhead_mode_defaults_and_errors
+[PASS] test_deadhead_mode_defaults_and_errors
+----------------------------------------
+Tests run: 14 | Passed: 14 | Failed: 0
+Assertions run: 1238 | Failed: 0
+----------------------------------------

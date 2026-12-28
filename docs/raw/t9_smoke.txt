@@ -1,0 +1,30 @@
+[smoke] Waiting for server at http://127.0.0.1:18180/api/health ...
+[app] predictor ma: not available
+[app] predictor rf: loaded
+[app] requested predictor 'ma' unavailable, using oracle
+transport_server listening on http://127.0.0.1:18180 (paused=1, speed=60.0, predictor=oracle)
+[smoke] Server is ready
+[smoke] PASS GET /api/health (200)
+[smoke] PASS GET /api/config (200)
+[smoke] PASS GET /api/graph (200)
+[smoke] PASS GET /api/stops (200)
+[smoke] PASS GET /api/routes (200)
+[smoke] PASS GET /api/geometry (200)
+[smoke] PASS GET /api/state (200)
+[smoke] PASS GET /api/bus/0 (200)
+[smoke] PASS GET /api/schedule?from=360&to=480 (200)
+[smoke] PASS GET /api/tree (200)
+[smoke] PASS GET /api/demand/forecast?stop=3 (200)
+[smoke] PASS GET /api/metrics (200)
+[smoke] PASS GET /api/alerts (200)
+[smoke] PASS GET /api/history (200)
+[smoke] PASS GET /api/eval (200)
+[smoke] PASS POST /api/sim/control (200)
+[smoke] PASS OPTIONS /api/state (204 + CORS headers)
+[smoke] PASS unknown path -> 404
+[smoke] PASS wrong method -> 405 + Allow
+[smoke] PASS 70 KB body -> 413
+[smoke] PASS bad id -> 400
+
+Shutting down cleanly...
+[smoke] ALL SMOKE CHECKS PASSED

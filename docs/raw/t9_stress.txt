@@ -1,0 +1,7 @@
+[stress] Running 1500 mixed requests across 8 workers against http://127.0.0.1:18179 ...
+[stress] Status distribution:
+   1256 OK:200
+    125 OK:400
+    119 OK:409
+[stress] Final health check PASS (200)
+[stress] ALL 1500 REQUESTS COMPLETED WITH 0 5xx ERRORS

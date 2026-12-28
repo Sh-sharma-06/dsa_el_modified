@@ -1,0 +1,41 @@
+.ai-decisions {
+  display: grid;
+  gap: 1rem;
+}
+.ai-decisions section {
+  padding: 1rem;
+  border: 1px solid #94a3b866;
+  border-radius: 0.65rem;
+}
+.ai-decisions nav,
+.ai-decisions fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+.ai-decisions fieldset {
+  border: 0;
+  padding: 0;
+}
+.ai-table {
+  overflow: auto;
+  max-height: 22rem;
+}
+.ai-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.ai-table th,
+.ai-table td {
+  text-align: left;
+  padding: 0.4rem;
+  border-bottom: 1px solid #94a3b844;
+}
+.ai-decisions ol {
+  max-height: 12rem;
+  overflow: auto;
+}
+.ai-table tr[aria-selected='true'] {
+  background: #148b8926;
+}

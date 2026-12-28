@@ -1,0 +1,12 @@
+{
+  "source": "https://data.ny.gov/resource/fvdm-uavx.csv",
+  "route": "B1",
+  "direction": 0,
+  "months": 12,
+  "rows": 93408,
+  "stops": 49,
+  "train_rows": 69776,
+  "test_rows": 23632,
+  "test_period": "October-December 2025",
+  "mae": 8.162446842885403
+}

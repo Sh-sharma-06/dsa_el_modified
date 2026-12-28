@@ -1,0 +1,60 @@
+{
+  "available": true,
+  "routes": [
+    {
+      "route": 0,
+      "name": "R1: Timber Yard Layout - Ganesha Temple",
+      "demand": 100.42105263157896,
+      "cycle_s": 4632.842448926001,
+      "buses_before": 6,
+      "target": 6
+    },
+    {
+      "route": 1,
+      "name": "R2: Monotype - Malleshwaram 18th Cross",
+      "demand": 166.15789473684214,
+      "cycle_s": 3510.863733832,
+      "buses_before": 6,
+      "target": 7
+    },
+    {
+      "route": 2,
+      "name": "R3: Basappa Circle - Bashayam Circle",
+      "demand": 123.35087719298245,
+      "cycle_s": 3272.8811379989993,
+      "buses_before": 6,
+      "target": 5
+    },
+    {
+      "route": 3,
+      "name": "R4: Jayanagara 4th T Block - Shivajinagar Bus Station",
+      "demand": 146.56140350877192,
+      "cycle_s": 3448.816578947,
+      "buses_before": 5,
+      "target": 6
+    },
+    {
+      "route": 4,
+      "name": "R5: Krupanidhi College - Indian Oil Sevanagar",
+      "demand": 62,
+      "cycle_s": 3474.304658142,
+      "buses_before": 5,
+      "target": 4
+    },
+    {
+      "route": 5,
+      "name": "R6: Agara - Horamavu Junction",
+      "demand": 64.57894736842105,
+      "cycle_s": 4802.834782966,
+      "buses_before": 5,
+      "target": 5
+    }
+  ],
+  "time_min": 366.41026308,
+  "outcome": "no_change",
+  "moves": 0,
+  "proxy_cur": 338.01653067037125,
+  "proxy_new": 333.10693478651757,
+  "improvement": 0.014524721244007586,
+  "hysteresis": 0.02
+}

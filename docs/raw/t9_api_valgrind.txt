@@ -1,0 +1,15 @@
+[api_valgrind] Waiting for server at http://127.0.0.1:18083/api/health ...
+[api_valgrind] Server ready
+[api_valgrind] GET endpoints PASS (including /api/eval)
+[stress] Running 200 mixed requests across 8 workers against http://127.0.0.1:18083 ...
+[stress] Status distribution:
+    168 OK:200
+     16 OK:400
+     16 OK:409
+[stress] Final health check PASS (200)
+[stress] ALL 200 REQUESTS COMPLETED WITH 0 5xx ERRORS
+=== API_VALGRIND SUMMARY (exit=0) ===
+==741== Command: /tmp/t9-opt/transport_server --port 18083 --bind 127.0.0.1 --data-dir /mnt/c/Users/SHREYA/OneDrive/Documents/DSA_EL/t8a/data --offline --speed 5
+==741==     in use at exit: 0 bytes in 0 blocks
+==741== All heap blocks were freed -- no leaks are possible
+==741== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)

@@ -1,0 +1,5 @@
+POST /api/drill {"stop": 10, "count": 300, "scope": "stop"}
+First hub: Khodays Circle route: R2: Monotype - Malleshwaram 18th Cross
+curl time_total: 0.037308 s; recommended_best: None recommended_worst: None
+Concurrent POST /api/drill {"stop": 10, "scope": "route", "count": 5000, "max_buses": 12, "horizon_min": 360, "patterns": ["short", "uniform", "long", "hub"], "background": true, "start_min": 480}
+crowd_total: 50000 curl time_total: 0.946876 s

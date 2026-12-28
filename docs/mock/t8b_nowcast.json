@@ -1,0 +1,425 @@
+{
+  "stops": [
+    {
+      "stop": 0,
+      "name": "Military Accounts Office",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 1,
+      "name": "Monotype",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 2,
+      "name": "St. Anne's College",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 3,
+      "name": "Gandhi Bazaar, Basavanagudi",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 4,
+      "name": "Indiranagar Police Station",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 5,
+      "name": "Canara Bank",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 6,
+      "name": "High Grounds Police Station",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 7,
+      "name": "1st Block Rajajinagara",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 8,
+      "name": "Indian Oil Sevanagar",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 9,
+      "name": "Bangalore East",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 10,
+      "name": "Khodays Circle",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 11,
+      "name": "Town Hall",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 12,
+      "name": "Ajantha Talkies",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 13,
+      "name": "Railway Station, Majestic",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 14,
+      "name": "Naga Talkies",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 15,
+      "name": "Basappa Circle",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 16,
+      "name": "Aruna Talkies, Gandhi School",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 17,
+      "name": "Ayyappa Temple",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 18,
+      "name": "Kempegowda Bus Station",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 19,
+      "name": "Bangalore High School",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 20,
+      "name": "Banasawadi (Towards B Channasandra)",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 21,
+      "name": "Raliway Gate RPC Layout",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 22,
+      "name": "Krupanidhi College",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 23,
+      "name": "Malleshwaram 18th Cross",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 24,
+      "name": "Subbaiah Circle",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 25,
+      "name": "Ulsoor",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 26,
+      "name": "Shivajinagar Bus Station",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 27,
+      "name": "KR Market",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 28,
+      "name": "Magadi Road 5th Cross",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 29,
+      "name": "St. John's Hospital",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 30,
+      "name": "Electric B Station",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 31,
+      "name": "Ganesha Temple",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 32,
+      "name": "Agara",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 33,
+      "name": "Bashayam Circle",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 34,
+      "name": "Mayo Hall",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 35,
+      "name": "John Fowler",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 36,
+      "name": "Harishchandra Ghat",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 37,
+      "name": "MG Road Parade Ground",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 38,
+      "name": "Jayanagara 4th T Block",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 39,
+      "name": "Ravi Tent",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 40,
+      "name": "Dasarahalli",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 41,
+      "name": "Indiranagar Police Station",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 42,
+      "name": "Toll Gate",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 43,
+      "name": "Basaveshwara College",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 44,
+      "name": "Manikshaw Parade Ground",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 45,
+      "name": "St. Theresa Hospital",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 46,
+      "name": "Timber Yard Layout",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 47,
+      "name": "Canara Bank Koramangala",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 48,
+      "name": "Geetanjali Layout",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 49,
+      "name": "Agara",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 50,
+      "name": "Horamavu Junction",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 51,
+      "name": "Richmond Circle",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 52,
+      "name": "Shivananda Stores",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 53,
+      "name": "Indiranagar Police Station",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 54,
+      "name": "HAL 2nd Stage",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 55,
+      "name": "Sony World Signal",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 56,
+      "name": "RM Guttahalli",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 57,
+      "name": "Binni Layout",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 58,
+      "name": "Nagasandra Circle",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    },
+    {
+      "stop": 59,
+      "name": "NR Colony",
+      "multiplier": 1,
+      "alpha": 8,
+      "beta": 8
+    }
+  ],
+  "enabled": true
+}

@@ -1,0 +1,6 @@
+Browser: AI decisions displayed; nowcast and live A* enabled.
+Added 300 people at Khodays Circle.
+Browser: queue-aware forced decision, route targets, replay and nowcast chart visible.
+Bus 0 moved from R1 to R2 at 06:00. A* found the fastest entry stop 'Gandhi Bazaar, Basavanagudi' (8.1 min away) after searching 6014 nodes.
+Verified bus detail capacity: 60
+Workspace tabs: Dashboard, Controls, Demand, Data structures, Comparison, Crowd lab, AI decisions, Roads, Flow, Wait track

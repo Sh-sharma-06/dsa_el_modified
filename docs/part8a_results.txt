@@ -1,0 +1,86 @@
+[predictor] oracle: loaded (built-in)
+[predictor] ma: not loaded (data/demand_train.csv)
+[predictor] ols: not loaded (data/demand_train.csv)
+[predictor] rf: loaded (data/demand_rf.txt)
+
+=== SIMULATION CONFIGURATION ===
+Stops:               60
+Routes:              6
+Buses:               36 (Reserve: 0)
+Capacity:            60 pax
+Seed:                42
+Day:                 1 (Weekday)
+Time Window:         06:00 -> 22:00 (Warmup: 30.0 min, Slice: 15.0 min)
+Travel Noise:        0.10
+Policy:              fixed-equal
+Predictor:           rf
+Realloc Interval:    30.0 min (Hysteresis: 0.02)
+Ride pattern:        fixed:2
+Stop multiplier:     1=0
+Stop multiplier:     2=2
+Spacing:             by-time
+Reassign Mode:       drain
+Anomaly Mode:        none
+Scenarios Scheduled: 0
+
+=== PER-ROUTE RESULTS ===
+Route    | Tour len   | Cycle(s)   | Buses        | Boarded  | Still waiting | Mean wait(s) | Max wait(s)
+---------+------------+------------+--------------+----------+---------------+--------------+------------
+R1       | 10         | 4632.8     | 6            | 1426     | 5             | 768.50       | 3426.01    
+R2       | 10         | 3510.9     | 6            | 2926     | 6             | 663.39       | 3052.68    
+R3       | 10         | 3272.9     | 6            | 1738     | 13            | 551.46       | 2828.12    
+R4       | 10         | 3448.8     | 6            | 3734     | 9             | 662.83       | 3671.44    
+R5       | 10         | 3474.3     | 6            | 2102     | 0             | 724.94       | 3503.05    
+R6       | 10         | 4802.8     | 6            | 1297     | 2             | 764.39       | 2628.17    
+
+=== GLOBAL SUMMARY ===
+Total arrivals:             13258
+Boarded passengers:         13223
+Still waiting:              35
+Mean waiting time (boarded): 679.55 s
+Mean waiting time (all):    678.75 s
+P50 waiting time:           540.00 s
+P95 waiting time:           1830.00 s
+Max waiting time:           3671.44 s
+Full bus events:            26
+Forced dumps:               0
+Stranded by breakdown:      0
+Bus arrivals:               3927
+Moves applied:              0
+Total deadhead time:        0.0 s
+Decisions evaluated:        0
+Decisions applied:          0
+Anomaly flags:              0
+Emergency dispatches:       0
+Mean load factor:           0.1143
+
+Busiest stops by boardings + alightings
+stop boarded alighted
+29 350 1109
+16 143 1237
+13 1237 56
+14 1111 119
+26 1123 105
+38 63 1105
+10 747 98
+36 74 743
+18 582 213
+6 119 580
+
+Hourly slice observations
+t_min waiting mean_wait_boarded_s
+420 74 314.24
+480 135 435.64
+540 326 639.63
+600 302 665.43
+660 107 556.13
+720 123 482.90
+780 76 447.48
+840 90 437.78
+900 74 452.24
+960 86 453.03
+1020 98 532.01
+1080 334 614.97
+1140 413 1135.07
+1200 340 1216.15
+1260 93 548.94
