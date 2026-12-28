@@ -204,11 +204,24 @@ export default function BengaluruRoutes() {
     [available, to, points],
   );
   const traffic = useTraffic([...new Set(options.map(samplePoint))].sort().join('|'));
+  const FALLBACK_SPEED_KMH = 18;
+  const fallbackPoints = new Set<string>();
+  const effectiveSpeeds = new Map<string, number>();
+  for (const option of options) {
+    const pt = samplePoint(option);
+    if (traffic?.speeds.has(pt)) {
+      effectiveSpeeds.set(pt, traffic.speeds.get(pt)!);
+    } else {
+      effectiveSpeeds.set(pt, FALLBACK_SPEED_KMH);
+      fallbackPoints.add(pt);
+    }
+  }
   const crowd: Record<string, number> = mode === 'manual' ? manualCrowd : peakCrowds[period as keyof typeof peakCrowds];
-  const best = traffic ? searchServiceGraph(options, crowd, blocks, traffic.speeds) : null;
-  const ranked = traffic ? rankServiceRoutes(options, crowd, blocks, traffic.speeds) : [];
+  const best = options.length ? searchServiceGraph(options, crowd, blocks, effectiveSpeeds) : null;
+  const ranked = options.length ? rankServiceRoutes(options, crowd, blocks, effectiveSpeeds) : [];
   const result = ranked.find((entry) => entry.route === alternative) ?? best ?? undefined;
   const selected = result?.route;
+  const usedFallbackSpeed = selected ? fallbackPoints.has(samplePoint(selected)) : false;
   const stops = [...new Set(options.flatMap((r) => r.stops.slice(0, -1)))].filter((s) => s !== to).sort();
   const missed = stops.filter((name) => (crowd[name] || 0) > 0 && !selected?.stops.includes(name));
   const missedTotal = missed.reduce((sum, name) => sum + (crowd[name] || 0), 0);
@@ -286,7 +299,7 @@ export default function BengaluruRoutes() {
     selected && result
       ? result === best
         ? totalCrowd === 0
-          ? 'No crowd entered yet, so the shortest open service by estimated driving time is recommended.'
+          ? 'No passengers entered yet. Add passengers on the left to prioritize crowd coverage — showing the fastest open path for now.'
           : ranked.length === 1
             ? 'Only one published direct service qualifies under the current traffic and road closures.'
             : 'Serves the most waiting passengers first, with the shortest estimated driving time among tied paths.'
@@ -399,7 +412,7 @@ export default function BengaluruRoutes() {
               </select>
             </label>
             <label className="lr-field">
-              Waiting at this stop: {crowd[pickup] || 0} (simulated demand)
+              Waiting at this stop: {crowd[pickup] || 0}{mode === 'scenario' ? ' (simulated demand)' : ''}
               <input
                 disabled={mode !== 'manual'}
                 type="range"
@@ -531,7 +544,7 @@ export default function BengaluruRoutes() {
                   <Tooltip permanent direction="bottom">
                     <strong>{s.name}</strong>
                     <br />
-                    {crowd[s.name] || 0} waiting (scenario)
+                    {crowd[s.name] || 0} waiting{mode === 'scenario' ? ' (scenario)' : ''}
                   </Tooltip>
                 </CircleMarker>
               ))}
@@ -563,7 +576,13 @@ export default function BengaluruRoutes() {
           {selected && result ? (
             <>
               <section className="lr-hero lr-hero--blue">
-                <div className="lr-hero-eyebrow">{result === best ? 'Recommended service' : 'Selected alternative'}</div>
+                <div className="lr-hero-eyebrow">
+                  {result === best
+                    ? totalCrowd === 0
+                      ? 'Fastest path'
+                      : 'Recommended service'
+                    : 'Selected alternative'}
+                </div>
                 <h2>{selected.service}</h2>
                 <p>
                   {result.people} passengers · {busesNeeded(result.people)} buses (60 seats). {reasonSentence}
@@ -574,7 +593,7 @@ export default function BengaluruRoutes() {
                 <div className="lr-tiles">
                   <div className="lr-tile">
                     <div className="lr-tile-value">{result.people}</div>
-                    <div className="lr-tile-label">Passengers (simulated)</div>
+                    <div className="lr-tile-label">{mode === 'scenario' ? 'Passengers (simulated demand)' : 'Passengers'}</div>
                   </div>
                   <div className="lr-tile">
                     <div className="lr-tile-value">{busesNeeded(result.people)}</div>
@@ -582,7 +601,7 @@ export default function BengaluruRoutes() {
                   </div>
                   <div className="lr-tile">
                     <div className="lr-tile-value">{result.g.toFixed(1)}</div>
-                    <div className="lr-tile-label">Estimated minutes</div>
+                    <div className="lr-tile-label">{usedFallbackSpeed ? 'Minutes (estimated, no live traffic)' : 'Estimated minutes'}</div>
                   </div>
                   <div className="lr-tile">
                     <div className="lr-tile-value">{selected.km.toFixed(2)}</div>
@@ -590,7 +609,9 @@ export default function BengaluruRoutes() {
                   </div>
                 </div>
                 <p className="lr-help" style={{ marginTop: '0.55rem', marginBottom: 0 }}>
-                  Estimated from TomTom midpoint speed of {traffic?.speeds.get(samplePoint(selected))} km/h. Each bus starts empty with 60 seats heading to {to}.
+                  {usedFallbackSpeed
+                    ? `Assumed ${FALLBACK_SPEED_KMH} km/h (estimated, no live traffic). Each bus starts empty with 60 seats heading to ${to}.`
+                    : `Estimated from TomTom midpoint speed of ${effectiveSpeeds.get(samplePoint(selected))} km/h. Each bus starts empty with 60 seats heading to ${to}.`}
                 </p>
               </section>
 
@@ -677,7 +698,8 @@ export default function BengaluruRoutes() {
                   </ol>
                 </details>
                 <p className="lr-footnote">
-                  <a href="https://github.com/Vonter/bmtc-gtfs">BMTC service data</a> · Crowds and closures are scenario inputs.
+                  <a href="https://github.com/Vonter/bmtc-gtfs">BMTC service data</a>
+                  {mode === 'scenario' ? ' · Crowds and closures are scenario inputs.' : ''}
                 </p>
               </section>
             </>
