@@ -9,6 +9,7 @@ import { DispatchReplay } from './components/DispatchReplay';
 import { DsView } from './components/DsView';
 import { MapView } from './components/MapView';
 import { BlockDialog } from './components/BlockDialog';
+import { PassengerCsvImport } from './components/PassengerCsvImport';
 import { AppStateProvider, useAppState } from './state/AppState';
 
 function FleetWorkspace() {
@@ -34,7 +35,10 @@ function Workspace() {
       <button aria-pressed={tab === 'fleet'} onClick={() => setTab('fleet')}>Fleet optimization</button>
       <button aria-pressed={tab === 'ds'} onClick={() => setTab('ds')}>Data structures</button>
     </nav>
-    <div hidden={tab !== 'crowd'}><BengaluruRoutes /></div>
+    <div hidden={tab !== 'crowd'}>
+      <BengaluruRoutes />
+      <PassengerCsvImport />
+    </div>
     {tab === 'fleet' && <main className="bmtc-view"><h1>Fleet optimization</h1>
       <AppStateProvider><FleetWorkspace /></AppStateProvider>
     </main>}
