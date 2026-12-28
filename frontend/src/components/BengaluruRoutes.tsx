@@ -1,3 +1,4 @@
+import peakCrowds from '../peakCrowds.json';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMapEvents, useMap } from 'react-leaflet';
 import type { LatLngTuple } from 'leaflet';
@@ -109,7 +110,7 @@ export default function BengaluruRoutes() {
   const [services,setServices]=useState<Service[]>([]);
   const [error,setError]=useState('');
   const [origin,setOrigin]=useState(''),[destination,setDestination]=useState('');
-  const [crowd,setCrowd]=useState<Record<string,number>>({});
+  const [manualCrowd,setCrowd]=useState<Record<string,number>>({});
   const [stop,setStop]=useState('');
   const [blocks,setBlocks]=useState<Closure[]>([]);
   const [points,setPoints]=useState<Record<string,LatLngTuple[]>>({});
@@ -150,6 +151,9 @@ export default function BengaluruRoutes() {
   }).sort((a,b)=>a.km-b.km || a.service.localeCompare(b.service)),[available,to,points]);
   const traffic=useTraffic([...new Set(options.map(samplePoint))].sort().join('|'));
   const [alternative,setAlternative]=useState<Service|null>(null);
+  const [mode,setMode]=useState("manual");
+  const [period,setPeriod]=useState("morning");
+  const crowd:Record<string,number>=mode==="manual"?manualCrowd:peakCrowds[period as keyof typeof peakCrowds];
   const ranked=options.flatMap(route=>{
     const candidate=traffic && search([route],crowd,blocks,traffic.speeds);
     return candidate?[candidate]:[];
@@ -224,8 +228,9 @@ export default function BengaluruRoutes() {
   <button disabled={blocks.length>=4} onClick={()=>setChoosing(!choosing)}>{choosing?'Cancel road selection':'Select blocked road on map'}</button>
   {choosing && <p>Click a road on the blue path. Services passing within 25 m of that point are excluded.</p>}
   {blocks.length>0 && <button onClick={()=>{setBlocks([]);setError('');setChoosing(false);}}>Clear all closures</button>}
-  <h3>Simulate waiting passengers</h3><label>Pickup stops on nearby candidate services<select value={pickup??''} onChange={e=>setStop(e.target.value)}>{stops.map(s=><option key={s}>{s}</option>)}</select></label>
-  <label>Waiting at this stop: {crowd[pickup]||0}<input type="range" min="0" max="500" value={crowd[pickup]||0} onChange={e=>setCrowd({...crowd,[pickup]:+e.target.value})}/></label>
+  <h3>Passenger demand</h3><label>Crowd source<select value={mode} onChange={e=>setMode(e.target.value)}><option value="manual">Manual crowd sliders</option><option value="scenario">Simulated crowd</option></select></label>
+  {mode==="scenario" && <><label>Demand period<select value={period} onChange={e=>setPeriod(e.target.value)}><option value="morning">Morning office rush</option><option value="offpeak">Off-peak</option><option value="evening">Evening office rush</option></select></label><p>Simulated Wednesday queues using BMTC scheduled arrivals and synthetic training counts. Morning 7–10 am, off-peak noon–3 pm, evening 5–8 pm (IST).</p></>}<label>Pickup stops on nearby candidate services<select value={pickup??''} onChange={e=>setStop(e.target.value)}>{stops.map(s=><option key={s}>{s}</option>)}</select></label>
+  <label>Waiting at this stop: {crowd[pickup]||0}<input disabled={mode!=="manual"} type="range" min="0" max="500" value={crowd[pickup]||0} onChange={e=>setCrowd({...crowd,[pickup]:+e.target.value})}/></label>
   {selected && result ? <section aria-live="polite"><h2>{selected.service}</h2>
   <strong>{result.people} passengers ? {Math.ceil(result.people/60)} buses</strong>
   <label>Compare or choose a path<select value={result===best?'':options.indexOf(selected)} onChange={e=>{setAlternative(e.target.value===''?null:options[Number(e.target.value)]);setPreview(null);}}>
