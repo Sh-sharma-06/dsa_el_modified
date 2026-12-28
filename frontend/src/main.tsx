@@ -5,6 +5,7 @@ import './styles.css';
 import './layoutRedesign.css';
 import BengaluruRoutes from './components/BengaluruRoutes';
 import { BusTimeline } from './components/BusTimeline';
+import { CompareView } from './components/CompareView';
 import { ControlPanel } from './components/ControlPanel';
 import { DispatchReplay } from './components/DispatchReplay';
 import { DsView } from './components/DsView';
@@ -53,6 +54,7 @@ function FleetWorkspace() {
           <FleetBusTable />
           <DispatchReplay />
           <BusTimeline />
+          <CompareView />
         </div>
 
         <div className="lr-how-area">
