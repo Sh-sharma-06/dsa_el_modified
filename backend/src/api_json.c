@@ -2329,3 +2329,78 @@ Status api_json_sim_config(AppCtx *ctx, const char *body, char **out) {
     if (st != STATUS_OK) { cJSON_Delete(root); return st; }
     return print_and_free(root, out);
 }
+
+static cJSON *replay_stats_json(const SimStats *st) {
+    cJSON *obj = cJSON_CreateObject();
+    if (!obj) return NULL;
+    cJSON_AddNumberToObject(obj, "served", (double)st->boarded);
+    cJSON_AddNumberToObject(obj, "still_waiting", (double)st->still_waiting);
+    cJSON_AddNumberToObject(obj, "mean_wait_s", sanitize_double(st->mean_wait_incl_censored_s));
+    cJSON_AddNumberToObject(obj, "arrived", (double)st->arrived);
+    return obj;
+}
+
+Status api_json_replay_compare(AppCtx *ctx, const char *body, char **out) {
+    if (!ctx || !body || !out) return STATUS_ERR_NULL;
+    *out = NULL;
+
+    cJSON *input = cJSON_ParseWithOpts(body, NULL, 1);
+    if (!cJSON_IsObject(input)) {
+        cJSON_Delete(input);
+        return STATUS_ERR_INVALID;
+    }
+
+    int route = -1;
+    cJSON *route_item = cJSON_GetObjectItemCaseSensitive(input, "route");
+    if (!cJSON_IsNumber(route_item) || !isfinite(route_item->valuedouble) ||
+        floor(route_item->valuedouble) != route_item->valuedouble) {
+        cJSON_Delete(input);
+        return STATUS_ERR_INVALID;
+    }
+    route = (int)route_item->valuedouble;
+
+    int has_duration = 0;
+    double duration_min = 120.0;
+    cJSON *dur_item = cJSON_GetObjectItemCaseSensitive(input, "duration_min");
+    if (dur_item) {
+        if (!cJSON_IsNumber(dur_item) || !isfinite(dur_item->valuedouble) ||
+            dur_item->valuedouble < 15.0 || dur_item->valuedouble > 1440.0) {
+            cJSON_Delete(input);
+            return STATUS_ERR_INVALID;
+        }
+        has_duration = 1;
+        duration_min = dur_item->valuedouble;
+    }
+    cJSON_Delete(input);
+
+    uint64_t seed = 0;
+    int target_route = route;
+    int used_existing_reserve = 0;
+    double horizon_min = 0.0;
+    SimStats base_stats;
+    SimStats spare_stats;
+    memset(&base_stats, 0, sizeof(base_stats));
+    memset(&spare_stats, 0, sizeof(spare_stats));
+
+    Status st = app_replay_compare(ctx, route, has_duration, duration_min,
+                                   &seed, &target_route, &used_existing_reserve,
+                                   &base_stats, &spare_stats, &horizon_min);
+    if (st != STATUS_OK) return st;
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON *base_obj = replay_stats_json(&base_stats);
+    cJSON *spare_obj = replay_stats_json(&spare_stats);
+    if (!root || !base_obj || !spare_obj) {
+        cJSON_Delete(root);
+        cJSON_Delete(base_obj);
+        cJSON_Delete(spare_obj);
+        return STATUS_ERR_NOMEM;
+    }
+    cJSON_AddNumberToObject(root, "seed", (double)seed);
+    cJSON_AddNumberToObject(root, "route", (double)target_route);
+    cJSON_AddNumberToObject(root, "horizon_min", sanitize_double(horizon_min));
+    cJSON_AddBoolToObject(root, "used_existing_reserve", used_existing_reserve);
+    cJSON_AddItemToObject(root, "baseline", base_obj);
+    cJSON_AddItemToObject(root, "with_spare", spare_obj);
+    return print_and_free(root, out);
+}

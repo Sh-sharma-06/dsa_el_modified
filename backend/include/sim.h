@@ -235,6 +235,13 @@ typedef void (*SimLoopFn)(void *ctx, int bus, int route, double start_s, double 
 Status sim_request_move(Sim *s, int bus_id, int to_route);
 
 /**
+ * @brief Dispatches one available reserve bus directly to the given route.
+ * @return STATUS_OK on success, STATUS_ERR_EMPTY if no reserve bus is available,
+ *         STATUS_ERR_INVALID for bad route index.
+ */
+Status sim_dispatch_reserve(Sim *s, int to_route);
+
+/**
  * @brief Updates the active fleet allocation policy and borrowed demand predictor.
  *
  * Sets the last decision time to now (no immediate decision). GREEDY_* policies

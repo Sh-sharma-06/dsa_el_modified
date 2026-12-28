@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import './styles.css';
 import BengaluruRoutes from './components/BengaluruRoutes';
 import { ControlPanel } from './components/ControlPanel';
+import { DispatchReplay } from './components/DispatchReplay';
 import { DsView } from './components/DsView';
 import { MapView } from './components/MapView';
 import { BlockDialog } from './components/BlockDialog';
@@ -14,7 +15,10 @@ function FleetWorkspace() {
   return <>
     <div className="fleet-workspace">
       <section className="fleet-map" aria-label="Fleet map"><MapView /></section>
-      <ControlPanel fleetOnly />
+      <div>
+        <ControlPanel fleetOnly />
+        <DispatchReplay />
+      </div>
     </div>
     {blockDialogEdge && <BlockDialog edge={blockDialogEdge} onClose={closeBlockDialog} />}
   </>;

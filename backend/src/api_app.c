@@ -1018,3 +1018,95 @@ uint64_t app_generation(const AppCtx *ctx) { return ctx ? ctx->generation : 0ULL
 const char *app_cors_origin(const AppCtx *ctx) {
     return (ctx && ctx->opt.cors_origin) ? ctx->opt.cors_origin : "http://localhost:5173";
 }
+
+Status app_replay_compare(const AppCtx *ctx, int to_route, int has_duration_min, double duration_min,
+                          uint64_t *seed_out, int *target_route_out, int *used_spare_out,
+                          SimStats *baseline_out, SimStats *with_spare_out, double *horizon_min_out) {
+    if (!ctx || !baseline_out || !with_spare_out) return STATUS_ERR_NULL;
+    if (!ctx->net) return STATUS_ERR_INVALID;
+
+    size_t n_routes = network_route_count(ctx->net);
+    if (n_routes == 0 || to_route < 0 || (size_t)to_route >= n_routes) {
+        return STATUS_ERR_INVALID;
+    }
+
+    double dur = has_duration_min ? duration_min : 120.0;
+    if (!isfinite(dur) || dur < 15.0) dur = 15.0;
+    double max_dur = ctx->base_sim_cfg.end_min - ctx->base_sim_cfg.start_min;
+    if (max_dur < 15.0) return STATUS_ERR_INVALID;
+    if (dur > max_dur) dur = max_dur;
+
+    SimConfig base_cfg = ctx->base_sim_cfg;
+    base_cfg.end_min = base_cfg.start_min + dur;
+
+    double *prop_weights = NULL;
+    if (base_cfg.policy == SIM_POLICY_FIXED_PROPORTIONAL) {
+        prop_weights = (double *)calloc(n_routes, sizeof(double));
+        if (!prop_weights) return STATUS_ERR_NOMEM;
+        int start_hr = (int)floor(base_cfg.start_min / 60.0);
+        if (start_hr < 0) start_hr = 0;
+        if (start_hr > 23) start_hr = 23;
+        Status wst = network_route_demands(ctx->net, base_cfg.predictor, start_hr,
+                                           base_cfg.day_type, base_cfg.rain, NULL, 0, prop_weights);
+        if (wst != STATUS_OK) {
+            free(prop_weights);
+            return wst;
+        }
+        base_cfg.prop_weights = prop_weights;
+    }
+
+    SimConfig spare_cfg = base_cfg;
+    int used_existing_reserve = 0;
+    if (spare_cfg.n_reserve > 0) {
+        used_existing_reserve = 1;
+    } else {
+        spare_cfg.n_buses += 1;
+        spare_cfg.n_reserve = 1;
+    }
+
+    Sim *sim_base = NULL;
+    Sim *sim_spare = NULL;
+    Status st = sim_create(ctx->net, &base_cfg, &sim_base);
+    if (st != STATUS_OK || !sim_base) {
+        free(prop_weights);
+        return (st == STATUS_OK) ? STATUS_ERR_INVALID : st;
+    }
+
+    st = sim_create(ctx->net, &spare_cfg, &sim_spare);
+    if (st != STATUS_OK || !sim_spare) {
+        sim_destroy(sim_base);
+        free(prop_weights);
+        return (st == STATUS_OK) ? STATUS_ERR_INVALID : st;
+    }
+
+    free(prop_weights);
+
+    st = sim_dispatch_reserve(sim_spare, to_route);
+    if (st != STATUS_OK) {
+        sim_destroy(sim_base);
+        sim_destroy(sim_spare);
+        return st;
+    }
+
+    double until_s = base_cfg.end_min * 60.0;
+    st = sim_run_until(sim_base, until_s);
+    if (st == STATUS_OK) {
+        st = sim_run_until(sim_spare, until_s);
+    }
+    if (st == STATUS_OK) {
+        st = sim_stats(sim_base, baseline_out);
+    }
+    if (st == STATUS_OK) {
+        st = sim_stats(sim_spare, with_spare_out);
+    }
+    if (st == STATUS_OK) {
+        if (seed_out) *seed_out = base_cfg.seed;
+        if (target_route_out) *target_route_out = to_route;
+        if (used_spare_out) *used_spare_out = used_existing_reserve;
+        if (horizon_min_out) *horizon_min_out = dur;
+    }
+
+    sim_destroy(sim_base);
+    sim_destroy(sim_spare);
+    return st;
+}

@@ -118,6 +118,14 @@ Status app_set_eval_path_for_test(AppCtx *ctx, const char *path);
 
 void app_bump_geometry_version(AppCtx *ctx);
 
+/**
+ * @brief Runs an isolated before-and-after dispatch replay using the same seed
+ *        without modifying the live simulation state.
+ */
+Status app_replay_compare(const AppCtx *ctx, int to_route, int has_duration_min, double duration_min,
+                          uint64_t *seed_out, int *target_route_out, int *used_spare_out,
+                          SimStats *baseline_out, SimStats *with_spare_out, double *horizon_min_out);
+
 /* Lock-protected accessors */
 const AppOptions *app_options(const AppCtx *ctx);
 Graph *app_graph_mut(AppCtx *ctx);

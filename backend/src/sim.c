@@ -1975,6 +1975,54 @@ Status sim_request_move(Sim *s, int bus_id, int to_route) {
     return STATUS_OK;
 }
 
+Status sim_dispatch_reserve(Sim *s, int to_route) {
+    if (!s) return STATUS_ERR_NULL;
+    size_t n_routes = network_route_count(s->net);
+    if (to_route < 0 || (size_t)to_route >= n_routes) {
+        return STATUS_ERR_INVALID;
+    }
+    int chosen_bus_id = -1;
+    for (size_t i = 0; i < s->n_buses; i++) {
+        if (s->buses[i].state == SIM_BUS_RESERVE) {
+            chosen_bus_id = s->buses[i].id;
+            break;
+        }
+    }
+    if (chosen_bus_id < 0) return STATUS_ERR_EMPTY;
+
+    size_t target_route = (size_t)to_route;
+    int entry_stop = (int)network_route_stop(s->net, target_route, 0);
+    double deadhead_s = 0.0;
+    SimBus *b = &s->buses[chosen_bus_id];
+    int from_stop = b->stop_idx;
+
+    if (from_stop >= 0 && (size_t)from_stop < s->n_stops) {
+        double t = network_stop_time_s(s->net, (size_t)from_stop, (size_t)entry_stop);
+        if (t >= 0.0) deadhead_s = t;
+    }
+
+    b->state = SIM_BUS_DEADHEAD;
+    b->route = to_route;
+    b->stop_idx = entry_stop;
+    b->pending_entry = entry_stop;
+    b->pending_route = -2;
+    b->pending_recompute = 0;
+    b->motion_moving = 1;
+    b->motion_route = to_route;
+    b->motion_leg_index = -1;
+    b->motion_from_stop = from_stop;
+    b->motion_to_stop = entry_stop;
+    b->motion_depart_s = s->now_s;
+    b->motion_arrive_s = s->now_s + deadhead_s;
+
+    s->stats.moves_applied++;
+    s->stats.deadhead_s_total += deadhead_s;
+    sim_push_event(s, s->now_s + deadhead_s, SIM_EVT_ARRIVE, chosen_bus_id, b->epoch, to_route, NULL);
+    sim_log_msg(s, "reserve dispatch: bus %d to route %d entry stop %d (deadhead %.1f s)",
+                chosen_bus_id, to_route, entry_stop, deadhead_s);
+    return STATUS_OK;
+}
+
 Status sim_set_policy(Sim *s, SimPolicy policy, const DemandPredictor *predictor) {
     if (!s) return STATUS_ERR_NULL;
     if (policy != SIM_POLICY_FIXED_EQUAL &&
