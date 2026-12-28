@@ -71,6 +71,9 @@ typedef struct {
     double motion_depart_s;
     double motion_arrive_s;
     uint64_t hops;
+    SimStopEvent timeline[SIM_TIMELINE_CAP];
+    size_t timeline_head;
+    size_t timeline_count;
 } SimBus;
 
 typedef enum {
@@ -455,6 +458,7 @@ static void process_arrive(Sim *s, SimEvent *ev) {
     stop_flush(s, stop_idx, s->now_s);
 
     size_t m = network_route_stop_count(s->net, route);
+    int onboard_before = b->load;
     int alighted = (b->alight && pos < b->alight_cap) ? b->alight[pos] : 0;
     s->stops[stop_idx].alighted += (size_t)alighted;
     b->load -= alighted;
@@ -601,6 +605,20 @@ static void process_arrive(Sim *s, SimEvent *ev) {
     s->load_sum += (double)b->load / (double)b->capacity;
     s->departures++;
     s->stats.bus_arrivals++;
+
+    {
+        SimStopEvent *ev_out = &b->timeline[b->timeline_head];
+        ev_out->time_s = s->now_s;
+        ev_out->bus_id = bus_id;
+        ev_out->route = (int)route;
+        ev_out->stop_idx = (int)stop_idx;
+        ev_out->onboard_before = onboard_before;
+        ev_out->alighted = alighted;
+        ev_out->boarded = nb;
+        ev_out->left_waiting = (int)queue_size(s->stops[stop_idx].queue);
+        b->timeline_head = (b->timeline_head + 1U) % SIM_TIMELINE_CAP;
+        if (b->timeline_count < SIM_TIMELINE_CAP) b->timeline_count++;
+    }
 
     b->motion_moving = 0;
     b->motion_route = (int)route;
@@ -2020,6 +2038,22 @@ Status sim_dispatch_reserve(Sim *s, int to_route) {
     sim_push_event(s, s->now_s + deadhead_s, SIM_EVT_ARRIVE, chosen_bus_id, b->epoch, to_route, NULL);
     sim_log_msg(s, "reserve dispatch: bus %d to route %d entry stop %d (deadhead %.1f s)",
                 chosen_bus_id, to_route, entry_stop, deadhead_s);
+    return STATUS_OK;
+}
+
+Status sim_bus_timeline(const Sim *s, int bus_id, SimStopEvent *out, size_t max_out, size_t *count_out) {
+    if (!s || !count_out) return STATUS_ERR_NULL;
+    if (bus_id < 0 || (size_t)bus_id >= s->n_buses) return STATUS_ERR_INVALID;
+    const SimBus *b = &s->buses[bus_id];
+    size_t total = b->timeline_count;
+    size_t n = (out && max_out < total) ? max_out : total;
+    if (out && n > 0U) {
+        size_t start = (b->timeline_head + SIM_TIMELINE_CAP - n) % SIM_TIMELINE_CAP;
+        for (size_t i = 0; i < n; i++) {
+            out[i] = b->timeline[(start + i) % SIM_TIMELINE_CAP];
+        }
+    }
+    *count_out = n;
     return STATUS_OK;
 }
 

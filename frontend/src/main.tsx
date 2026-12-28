@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import 'leaflet/dist/leaflet.css';
 import './styles.css';
 import BengaluruRoutes from './components/BengaluruRoutes';
+import { BusTimeline } from './components/BusTimeline';
 import { ControlPanel } from './components/ControlPanel';
 import { DispatchReplay } from './components/DispatchReplay';
 import { DsView } from './components/DsView';
@@ -18,6 +19,7 @@ function FleetWorkspace() {
       <div>
         <ControlPanel fleetOnly />
         <DispatchReplay />
+        <BusTimeline />
       </div>
     </div>
     {blockDialogEdge && <BlockDialog edge={blockDialogEdge} onClose={closeBlockDialog} />}

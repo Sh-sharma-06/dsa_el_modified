@@ -2404,3 +2404,55 @@ Status api_json_replay_compare(AppCtx *ctx, const char *body, char **out) {
     cJSON_AddItemToObject(root, "with_spare", spare_obj);
     return print_and_free(root, out);
 }
+
+Status api_json_bus_timeline(const AppCtx *ctx, int bus_id, char **out) {
+    if (!ctx || !out) return STATUS_ERR_NULL;
+    *out = NULL;
+
+    const Sim *sim = app_sim_const(ctx);
+    if (!sim) return STATUS_ERR_INVALID;
+
+    SimStopEvent events[SIM_TIMELINE_CAP];
+    size_t count = 0;
+    Status st = sim_bus_timeline(sim, bus_id, events, SIM_TIMELINE_CAP, &count);
+    if (st != STATUS_OK) return st;
+
+    size_t n_stops = 0;
+    const DemandStop *stops = app_stops(ctx, &n_stops);
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON *arr = cJSON_CreateArray();
+    if (!root || !arr) {
+        cJSON_Delete(root);
+        cJSON_Delete(arr);
+        return STATUS_ERR_NOMEM;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        const SimStopEvent *ev = &events[i];
+        cJSON *row = cJSON_CreateObject();
+        if (!row) {
+            cJSON_Delete(arr);
+            cJSON_Delete(root);
+            return STATUS_ERR_NOMEM;
+        }
+        const char *stop_name = (stops && ev->stop_idx >= 0 && (size_t)ev->stop_idx < n_stops)
+                                    ? stops[ev->stop_idx].name
+                                    : "";
+        cJSON_AddNumberToObject(row, "time_min", sanitize_double(ev->time_s / 60.0));
+        cJSON_AddNumberToObject(row, "route", (double)ev->route);
+        cJSON_AddNumberToObject(row, "stop_idx", (double)ev->stop_idx);
+        cJSON_AddStringToObject(row, "stop_name", stop_name);
+        cJSON_AddNumberToObject(row, "onboard_before", (double)ev->onboard_before);
+        cJSON_AddNumberToObject(row, "got_off", (double)ev->alighted);
+        cJSON_AddBoolToObject(row, "got_off_simulated", 1);
+        cJSON_AddNumberToObject(row, "boarded", (double)ev->boarded);
+        cJSON_AddNumberToObject(row, "left_waiting", (double)ev->left_waiting);
+        cJSON_AddItemToArray(arr, row);
+    }
+
+    cJSON_AddNumberToObject(root, "bus_id", (double)bus_id);
+    cJSON_AddBoolToObject(root, "drop_offs_simulated", 1);
+    cJSON_AddItemToObject(root, "events", arr);
+    return print_and_free(root, out);
+}

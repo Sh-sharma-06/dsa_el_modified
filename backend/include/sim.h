@@ -113,6 +113,20 @@ typedef struct SimBusInfo {
     int initial_stop;
 } SimBusInfo;
 
+#define SIM_TIMELINE_CAP 64
+
+/** Per-stop boarding/alighting record for a single simulated bus visit. */
+typedef struct SimStopEvent {
+    double time_s;
+    int bus_id;
+    int route;
+    int stop_idx;
+    int onboard_before;
+    int alighted;
+    int boarded;
+    int left_waiting;
+} SimStopEvent;
+
 typedef struct SimStats {
     size_t arrived;
     size_t boarded;
@@ -240,6 +254,11 @@ Status sim_request_move(Sim *s, int bus_id, int to_route);
  *         STATUS_ERR_INVALID for bad route index.
  */
 Status sim_dispatch_reserve(Sim *s, int to_route);
+
+/**
+ * @brief Copies up to max_out recent stop visit events for a bus (oldest to newest).
+ */
+Status sim_bus_timeline(const Sim *s, int bus_id, SimStopEvent *out, size_t max_out, size_t *count_out);
 
 /**
  * @brief Updates the active fleet allocation policy and borrowed demand predictor.
