@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildServiceGraph,
+  busesNeeded,
+  countRoutePassengers,
+  dist,
+  isSegmentBlocked,
+  rankServiceRoutes,
+  samplePoint,
+  searchServiceGraph,
+  type Closure,
+  type RouteService,
+} from './routeGraph';
+
+function makeService(
+  service: string,
+  stops: string[],
+  path: Array<[number, number]>,
+): RouteService {
+  const km = path.reduce((sum, p, i) => (i > 0 ? sum + dist(path[i - 1], p) : 0), 0);
+  return { service, stops, path, km };
+}
+
+function makeSpeeds(entries: Array<[RouteService, number]>): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const [route, speed] of entries) {
+    map.set(samplePoint(route), speed);
+  }
+  return map;
+}
+
+describe('crowd planner routeGraph & A* search', () => {
+  const origin: [number, number] = [12.97, 77.57];
+  const dest: [number, number] = [12.99, 77.59];
+
+  const fastDirect = makeService(
+    'Direct-Fast',
+    ['Majestic', 'Mid-A', 'Destination'],
+    [origin, [12.98, 77.58], dest],
+  );
+  const longerCrowded = makeService(
+    'Crowded-Branch',
+    ['Majestic', 'Mid-B', 'Mid-C', 'Destination'],
+    [origin, [12.972, 77.585], [12.985, 77.592], dest],
+  );
+  const branch3 = makeService(
+    'Branch-3',
+    ['Majestic', 'Mid-D', 'Destination'],
+    [origin, [12.988, 77.572], dest],
+  );
+  const branch4 = makeService(
+    'Branch-4',
+    ['Majestic', 'Mid-E', 'Destination'],
+    [origin, [12.968, 77.59], dest],
+  );
+
+  it('calculates bus count accurately (141 passengers = 3 buses of 60 seats)', () => {
+    expect(busesNeeded(141, 60)).toBe(3);
+    expect(busesNeeded(120, 60)).toBe(2);
+    expect(busesNeeded(121, 60)).toBe(3);
+    expect(busesNeeded(60, 60)).toBe(1);
+    expect(busesNeeded(1, 60)).toBe(1);
+    expect(busesNeeded(0, 60)).toBe(0);
+    expect(busesNeeded(141)).toBe(3);
+  });
+
+  it('ranks paths by waiting passengers first, then shortest estimated driving time', () => {
+    const speeds = makeSpeeds([
+      [fastDirect, 30],
+      [longerCrowded, 30],
+    ]);
+
+    // Crowded branch carries more passengers, so it wins even though it is slower.
+    const crowdFirst = rankServiceRoutes(
+      [fastDirect, longerCrowded],
+      { 'Mid-A': 20, 'Mid-B': 45, 'Mid-C': 15 },
+      [],
+      speeds,
+    );
+    expect(crowdFirst).toHaveLength(2);
+    expect(crowdFirst[0].route.service).toBe('Crowded-Branch');
+    expect(crowdFirst[0].people).toBe(60);
+    expect(crowdFirst[1].route.service).toBe('Direct-Fast');
+    expect(crowdFirst[1].people).toBe(20);
+
+    const best = searchServiceGraph(
+      [fastDirect, longerCrowded],
+      { 'Mid-A': 20, 'Mid-B': 45, 'Mid-C': 15 },
+      [],
+      speeds,
+    );
+    expect(best?.route.service).toBe('Crowded-Branch');
+
+    // When waiting passengers tie, shortest estimated driving time wins.
+    const tieBreak = rankServiceRoutes(
+      [fastDirect, longerCrowded],
+      { 'Mid-A': 50, 'Mid-B': 50 },
+      [],
+      speeds,
+    );
+    expect(tieBreak[0].route.service).toBe('Direct-Fast');
+    expect(tieBreak[0].g).toBeLessThan(tieBreak[1].g);
+  });
+
+  it('counts unique pickup stops only and excludes the destination stop', () => {
+    expect(
+      countRoutePassengers(
+        ['Majestic', 'Hub', 'Hub', 'Destination'],
+        { Majestic: 10, Hub: 25, Destination: 99 },
+      ),
+    ).toBe(35);
+  });
+
+  it('builds a shared-node directed graph from published services without inventing transfers', () => {
+    const speeds = makeSpeeds([
+      [fastDirect, 25],
+      [longerCrowded, 25],
+    ]);
+    const graph = buildServiceGraph([fastDirect, longerCrowded], { 'Mid-A': 10 }, speeds);
+    expect(graph.services).toHaveLength(2);
+    // Origin and destination are shared between both published services.
+    expect(graph.branchNodes.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it('handles up to four road closures across branches', () => {
+    const routes = [fastDirect, longerCrowded, branch3, branch4];
+    const speeds = makeSpeeds(routes.map((r) => [r, 30]));
+    const crowd = { 'Mid-A': 10, 'Mid-B': 40, 'Mid-D': 30, 'Mid-E': 20 };
+
+    const c1: Closure = { point: [12.972, 77.585], label: 'Block B', km: 1.0 };
+    const c2: Closure = { point: [12.988, 77.572], label: 'Block D', km: 1.0 };
+    const c3: Closure = { point: [12.968, 77.59], label: 'Block E', km: 1.0 };
+    const c4: Closure = { point: [12.98, 77.58], label: 'Block A', km: 1.0 };
+
+    expect(searchServiceGraph(routes, crowd, [], speeds)?.route.service).toBe('Crowded-Branch');
+    expect(searchServiceGraph(routes, crowd, [c1], speeds)?.route.service).toBe('Branch-3');
+    expect(searchServiceGraph(routes, crowd, [c1, c2], speeds)?.route.service).toBe('Branch-4');
+    expect(searchServiceGraph(routes, crowd, [c1, c2, c3], speeds)?.route.service).toBe('Direct-Fast');
+    expect(searchServiceGraph(routes, crowd, [c1, c2, c3, c4], speeds)).toBeNull();
+  });
+
+  it('excludes a closed road within 25 m and keeps segments farther away open', () => {
+    const speeds = makeSpeeds([[fastDirect, 30]]);
+    // Directly on Mid-A (0 m away) -> excluded.
+    const onRoad: Closure = { point: [12.98, 77.58], label: 'Mid-A closed', km: 1.0 };
+    expect(isSegmentBlocked(origin, [12.98, 77.58], [onRoad])).toBe(true);
+    expect(searchServiceGraph([fastDirect], { 'Mid-A': 25 }, [onRoad], speeds)).toBeNull();
+
+    // ~110 m away -> still open.
+    const farAway: Closure = { point: [12.981, 77.58], label: 'Side street', km: 0.2 };
+    expect(isSegmentBlocked(origin, [12.98, 77.58], [farAway])).toBe(false);
+    expect(searchServiceGraph([fastDirect], { 'Mid-A': 25 }, [farAway], speeds)?.route.service).toBe('Direct-Fast');
+
+    // A road reported closed by TomTom (speed = 0) is excluded.
+    const zeroSpeed = makeSpeeds([[fastDirect, 0]]);
+    expect(searchServiceGraph([fastDirect], { 'Mid-A': 25 }, [], zeroSpeed)).toBeNull();
+  });
+
+  it('excludes services with missing traffic data and handles complete outage', () => {
+    const emptySpeeds = new Map<string, number>();
+    expect(searchServiceGraph([fastDirect, longerCrowded], { 'Mid-A': 10, 'Mid-B': 50 }, [], emptySpeeds)).toBeNull();
+    expect(rankServiceRoutes([fastDirect, longerCrowded], { 'Mid-A': 10, 'Mid-B': 50 }, [], emptySpeeds)).toEqual([]);
+
+    // Only fastDirect has confirmed moving traffic data.
+    const partialSpeeds = makeSpeeds([[fastDirect, 24]]);
+    const result = searchServiceGraph([fastDirect, longerCrowded], { 'Mid-A': 10, 'Mid-B': 50 }, [], partialSpeeds);
+    expect(result?.route.service).toBe('Direct-Fast');
+    expect(result?.people).toBe(10);
+  });
+});
