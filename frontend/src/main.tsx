@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import './styles.css';
 import BengaluruRoutes from './components/BengaluruRoutes';
 import { ControlPanel } from './components/ControlPanel';
+import { DsView } from './components/DsView';
 import { MapView } from './components/MapView';
 import { BlockDialog } from './components/BlockDialog';
 import { AppStateProvider, useAppState } from './state/AppState';
@@ -20,15 +21,19 @@ function FleetWorkspace() {
 }
 
 function Workspace() {
-  const [fleet, setFleet] = useState(false);
+  const [tab, setTab] = useState<'crowd' | 'fleet' | 'ds'>('crowd');
   return <>
     <nav aria-label="Workspace" className="fleet-navigation">
-      <button aria-pressed={!fleet} onClick={() => setFleet(false)}>Crowd planner</button>
-      <button aria-pressed={fleet} onClick={() => setFleet(true)}>Fleet optimization</button>
+      <button aria-pressed={tab === 'crowd'} onClick={() => setTab('crowd')}>Crowd planner</button>
+      <button aria-pressed={tab === 'fleet'} onClick={() => setTab('fleet')}>Fleet optimization</button>
+      <button aria-pressed={tab === 'ds'} onClick={() => setTab('ds')}>Data structures</button>
     </nav>
-    <div hidden={fleet}><BengaluruRoutes /></div>
-    {fleet && <main className="bmtc-view"><h1>Fleet optimization</h1>
+    <div hidden={tab !== 'crowd'}><BengaluruRoutes /></div>
+    {tab === 'fleet' && <main className="bmtc-view"><h1>Fleet optimization</h1>
       <AppStateProvider><FleetWorkspace /></AppStateProvider>
+    </main>}
+    {tab === 'ds' && <main className="bmtc-view"><h1>Data structures</h1>
+      <AppStateProvider><DsView /></AppStateProvider>
     </main>}
   </>;
 }
