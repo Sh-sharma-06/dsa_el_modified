@@ -3,6 +3,7 @@ import { postJson } from '../api/client';
 import type { OptimizeResponse } from '../api/types';
 import { useAppState } from '../state/AppState';
 import './enhancements.css';
+import '../layoutRedesign.css';
 
 const DEFAULT_ETA_WINDOW_MIN = 10;
 
@@ -121,13 +122,59 @@ export function SpareBusRecommendation() {
   }).sort((a, b) => b.gain - a.gain);
   const etaBest = etaRows[0];
 
-  return <section className="panel-card"><h2>Where should one extra bus go?</h2>
-    {!state || !routes ? <p>Waiting for fleet and queue data.</p> : <>
-      <p>{winners.length ? winners.map(row=>row.route.name).join(' / ')+' could pick up '+winners[0].gain+' extra passengers with one '+capacity+'-seat bus.' : 'Current free seats cover the reported queues.'}</p>
-      <p>{spare ? 'Available reserve: Bus '+spare.id+'.' : 'No reserve bus available. This estimate assumes one spare bus.'}
-      {leaders.length>1 && (Number.isFinite(fastest) ? ' Fastest traffic-adjusted trip to a waiting stop: '+(fastest/60).toFixed(1)+' min.' : ' Pickup gains are tied; a traffic-time comparison is unavailable or pending.')}</p>
-      <table className="data-table"><thead><tr>{['Route','Waiting','Free seats on running buses','Extra pickups'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-      <tbody>{candidates.map(({route,waiting,seats,gain})=><tr key={route.id}><th scope="row">{route.name}</th><td>{waiting}</td><td>{seats}</td><td>{gain}</td></tr>)}</tbody></table>
+  const tightestSpare = candidates.length
+    ? Math.min(...candidates.map((row) => row.seats - row.waiting))
+    : 0;
+  const needsExtraBus = winners.length > 0;
+
+  return <section className="lr-card" aria-label="Spare bus recommendation">
+    {!state || !routes ? (
+      <div className="lr-hero lr-hero--neutral" role="status">
+        <div className="lr-hero-eyebrow">Spare bus check</div>
+        <h2>Waiting for backend…</h2>
+        <p>Waiting for fleet and queue data from the simulation server.</p>
+      </div>
+    ) : <>
+      <div className={`lr-hero ${needsExtraBus ? 'lr-hero--blue' : 'lr-hero--green'}`} style={{ marginBottom: '0.75rem' }}>
+        <div className="lr-hero-eyebrow">{needsExtraBus ? 'Send one extra bus' : 'Not yet'}</div>
+        <h2>{needsExtraBus ? winners.map(row => row.route.name).join(' / ') : 'Not yet — current buses cover queues'}</h2>
+        <p>{needsExtraBus ? winners.map(row=>row.route.name).join(' / ')+' could pick up '+winners[0].gain+' extra passengers with one '+capacity+'-seat bus.' : 'Current free seats cover the reported queues.'}</p>
+        <p>{spare ? 'Available reserve: Bus '+spare.id+'.' : 'No reserve bus available. This estimate assumes one spare bus.'}
+        {leaders.length>1 && (Number.isFinite(fastest) ? ' Fastest traffic-adjusted trip to a waiting stop: '+(fastest/60).toFixed(1)+' min.' : ' Pickup gains are tied; a traffic-time comparison is unavailable or pending.')}</p>
+      </div>
+      <div className="lr-table-wrap">
+        <table className="data-table"><thead><tr>{['Route','Waiting','Free seats on running buses','Extra pickups'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{candidates.map(({route,waiting,seats,gain})=><tr key={route.id}><th scope="row">{route.name}</th><td>{waiting}</td><td>{seats}</td><td>{gain}</td></tr>)}</tbody></table>
+      </div>
+      <details className="lr-details" open>
+        <summary>Route spare-seat status (fewest seats to spare highlighted)</summary>
+        <div className="lr-table-wrap" style={{ marginTop: '0.4rem' }}>
+          <table className="lr-table" aria-label="Route spare-seat status">
+            <thead>
+              <tr>
+                <th>Route</th>
+                <th>Spare seats</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {candidates.map((row) => {
+                const spareSeats = row.seats - row.waiting;
+                const isTightest = spareSeats === tightestSpare;
+                const statusClass = row.gain > 0 ? 'lr-status--short' : isTightest ? 'lr-status--tight' : 'lr-status--ok';
+                const statusText = row.gain > 0 ? 'Needs bus' : isTightest ? 'Fewest to spare' : 'Covered';
+                return (
+                  <tr key={row.route.id} className={isTightest ? 'lr-row-tight' : undefined}>
+                    <th scope="row">{row.route.name}</th>
+                    <td>{spareSeats}</td>
+                    <td><span className={`lr-status ${statusClass}`}>{statusText}</span></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </details>
       <div className="spare-eta-section" data-testid="spare-eta-view">
         <h3>By arrival time (reachable buses only)</h3>
         <div className="spare-eta-controls">

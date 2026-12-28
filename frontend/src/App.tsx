@@ -94,7 +94,7 @@ function DashboardShell() {
             <a href="/">BMTC route map</a>
           <span className="meta-pill">
             {state?.day_type ?? 'weekday'}
-            {state?.rain ? ' â€¢ rain' : ''}
+            {state?.rain ? ' • rain' : ''}
           </span>
         </div>
 
@@ -272,8 +272,8 @@ function DashboardShell() {
 
       <footer className="app-footer" data-testid="app-footer">
         <span>Data attribution: OpenStreetMap contributors</span>
-        {isLive && <span> â€¢ TomTom live traffic</span>}
-        <span> â€¢ Simulated demand</span>
+        {isLive && <span> • TomTom live traffic</span>}
+        <span> • Simulated demand</span>
       </footer>
     </div>
   );

@@ -25,7 +25,15 @@ interface ToastState {
 }
 
 /** Control panel triggering simulation, scenario, allocation, injection, and undo actions. */
-export function ControlPanel({fleetOnly = false}: {fleetOnly?: boolean} = {}) {
+export function ControlPanel({
+  fleetOnly = false,
+  hideRecommendation = false,
+  hideBusTable = false,
+}: {
+  fleetOnly?: boolean;
+  hideRecommendation?: boolean;
+  hideBusTable?: boolean;
+} = {}) {
   const {
     state,
     connectionStatus,
@@ -595,8 +603,8 @@ export function ControlPanel({fleetOnly = false}: {fleetOnly?: boolean} = {}) {
           })}</tbody></table>
         </>:<p>Waiting for a running bus with an assigned route.</p>}
       </section>}
-      {fleetOnly && <SpareBusRecommendation />}
-      {fleetOnly && <section className="panel-card">
+      {fleetOnly && !hideRecommendation && <SpareBusRecommendation />}
+      {fleetOnly && !hideBusTable && <section className="panel-card">
         <h2>Fleet buses{state && ` (${busOptions.length})`}</h2>
         <p>Bus numbers identify simulation vehicles. For running buses, destination shows the last listed stop on the assigned loop.</p>
         <div style={{overflowX:'auto'}}><table className="data-table" aria-label="Fleet buses">
