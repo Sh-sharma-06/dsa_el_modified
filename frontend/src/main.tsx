@@ -7,6 +7,7 @@ import BengaluruRoutes from './components/BengaluruRoutes';
 import { BusTimeline } from './components/BusTimeline';
 import { CompareView } from './components/CompareView';
 import { ControlPanel } from './components/ControlPanel';
+import { DemoModeButton } from './components/DemoModeButton';
 import { DispatchReplay } from './components/DispatchReplay';
 import { DsView } from './components/DsView';
 import { FleetBusTable, FleetHowItWorks, FleetTiles } from './components/FleetLayoutParts';
@@ -36,6 +37,7 @@ function FleetWorkspace() {
 
       <div className="lr-grid lr-grid--with-below">
         <aside className="lr-col-inputs" aria-label="Fleet inputs">
+          <DemoModeButton />
           <FleetTiles />
           <ControlPanel fleetOnly hideRecommendation hideBusTable />
         </aside>
