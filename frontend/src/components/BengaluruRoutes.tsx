@@ -2,23 +2,23 @@ import peakCrowds from '../peakCrowds.json';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMapEvents, useMap } from 'react-leaflet';
 import type { LatLngTuple } from 'leaflet';
+import {
+  busesNeeded,
+  dist,
+  rankServiceRoutes,
+  roadDistance,
+  samplePoint,
+  searchServiceGraph,
+  xy,
+  type Closure,
+  type RouteService as Service,
+} from '../lib/routeGraph';
 
-interface Service {service:string; stops:string[]; path:LatLngTuple[]; km:number}
 const last = <T,>(values:T[]) => values[values.length-1];
 function Frame({path}:{path:LatLngTuple[]}) {
   const map=useMap();
   useEffect(()=>{map.fitBounds(path,{padding:[30,30],maxZoom:16});},[map,path]);
   return null;
-}
-// Local tangent-plane distances in kilometres. The straight-line heuristic
-// uses the same metric as the edge cost and cannot overestimate a polyline.
-function xy(p:LatLngTuple):LatLngTuple {return [p[0]*111.2,p[1]*108.35];}
-function dist(a:LatLngTuple,b:LatLngTuple){const x=xy(a),y=xy(b);return Math.hypot(x[0]-y[0],x[1]-y[1]);}
-function roadDistance(p:LatLngTuple,a:LatLngTuple,b:LatLngTuple){
-  const [x,y]=xy(p),[ax,ay]=xy(a),[bx,by]=xy(b);
-  const dx=bx-ax,dy=by-ay;
-  const t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1)));
-  return Math.hypot(x-ax-t*dx,y-ay-t*dy);
 }
 function MapClick({onPick}:{onPick:(p:LatLngTuple)=>void}){
   useMapEvents({click:e=>onPick([e.latlng.lat,e.latlng.lng])});return null;
@@ -52,10 +52,6 @@ function BusPreview({path,duration=20000}:{path:LatLngTuple[];duration?:number})
   return <CircleMarker center={position} radius={9} pathOptions={{color:'white',fillColor:'#7721af',fillOpacity:1}}>
     <Tooltip permanent direction="top">{progress===1?'Bus arrived':'Simulated bus'}</Tooltip></CircleMarker>;
 }
-function samplePoint(route:Service){
-  const [lat,lon]=route.path[Math.floor(route.path.length/2)];
-  return lat.toFixed(6)+','+lon.toFixed(6);
-}
 function useTraffic(pointsKey:string){
   const [snapshot,setSnapshot]=useState<{key:string;speeds:Map<string,number>;error:string;time:string}|null>(null);
   useEffect(()=>{
@@ -83,28 +79,6 @@ function useTraffic(pointsKey:string){
     return ()=>{controller.abort();window.clearTimeout(timer);};
   },[pointsKey]);
   return snapshot?.key===pointsKey?snapshot:null;
-}
-interface Closure {point:LatLngTuple; label:string; km:number}
-function search(routes:Service[],crowd:Record<string,number>,blocks:Closure[], speeds:Map<string,number>){
-  // Independent directed service paths: no undocumented mid-route transfers.
-  // Lexicographic A*: maximize pickups first, minimize estimated driving time second.
-  const open=routes.flatMap(route=>{
-    const speed=speeds.get(samplePoint(route));
-    if(!speed)return [];
-    const minutesPerKm=60/speed;
-    return [{route,minutesPerKm,i:0,g:0,f:dist(route.path[0],last(route.path))*minutesPerKm,
-    people:[...new Set(route.stops.slice(0,-1))].reduce((n,s)=>n+(crowd[s]||0),0)}];});
-  while(open.length){
-    open.sort((a,b)=>b.people-a.people||a.f-b.f);
-    const node=open.shift()!;
-    const path=node.route.path;
-    if(node.i===path.length-1)return node;
-    const a=path[node.i],b=path[node.i+1];
-    if(blocks.some(block=>roadDistance(block.point,a,b)<=0.025))continue;
-    const g=node.g+dist(a,b)*node.minutesPerKm;
-    open.push({...node,i:node.i+1,g,f:g+dist(b,last(path))*node.minutesPerKm});
-  }
-  return null;
 }
 export default function BengaluruRoutes() {
   const [services,setServices]=useState<Service[]>([]);
@@ -154,12 +128,9 @@ export default function BengaluruRoutes() {
   const [mode,setMode]=useState("manual");
   const [period,setPeriod]=useState("morning");
   const crowd:Record<string,number>=mode==="manual"?manualCrowd:peakCrowds[period as keyof typeof peakCrowds];
-  const ranked=options.flatMap(route=>{
-    const candidate=traffic && search([route],crowd,blocks,traffic.speeds);
-    return candidate?[candidate]:[];
-  }).sort((a,b)=>b.people-a.people || a.g-b.g);
-  const best=ranked[0];
-  const result=ranked.find(entry=>entry.route===alternative)??best;
+  const best=traffic?searchServiceGraph(options,crowd,blocks,traffic.speeds):null;
+  const ranked=traffic?rankServiceRoutes(options,crowd,blocks,traffic.speeds):[];
+  const result=ranked.find(entry=>entry.route===alternative)??best??undefined;
   const selected=result?.route;
   const stops=[...new Set(options.flatMap(r=>r.stops.slice(0,-1)))].filter(s=>s!==to).sort();
   const missed=stops.filter(name=>crowd[name]>0 && !selected?.stops.includes(name));
@@ -232,15 +203,15 @@ export default function BengaluruRoutes() {
   {mode==="scenario" && <><label>Demand period<select value={period} onChange={e=>setPeriod(e.target.value)}><option value="morning">Morning office rush</option><option value="offpeak">Off-peak</option><option value="evening">Evening office rush</option></select></label><p>Simulated Wednesday queues using BMTC scheduled arrivals and synthetic training counts. Morning 7–10 am, off-peak noon–3 pm, evening 5–8 pm (IST).</p></>}<label>Pickup stops on nearby candidate services<select value={pickup??''} onChange={e=>setStop(e.target.value)}>{stops.map(s=><option key={s}>{s}</option>)}</select></label>
   <label>Waiting at this stop: {crowd[pickup]||0}<input disabled={mode!=="manual"} type="range" min="0" max="500" value={crowd[pickup]||0} onChange={e=>setCrowd({...crowd,[pickup]:+e.target.value})}/></label>
   {selected && result ? <section aria-live="polite"><h2>{selected.service}</h2>
-  <strong>{result.people} passengers ? {Math.ceil(result.people/60)} buses</strong>
+  <strong>{result.people} passengers ? {busesNeeded(result.people)} buses</strong>
   <label>Compare or choose a path<select value={result===best?'':options.indexOf(selected)} onChange={e=>{setAlternative(e.target.value===''?null:options[Number(e.target.value)]);setPreview(null);}}>
-    <option value="">Recommended · {best.route.service}</option>
+    <option value="">Recommended · {best?.route.service}</option>
     {ranked.slice(1).map(entry=><option key={options.indexOf(entry.route)} value={options.indexOf(entry.route)}>{entry.route.service} · {entry.people} people · {entry.g.toFixed(1)} min</option>)}
   </select></label>
   <p>Chosen path cost: {result.g.toFixed(1)} minutes over {selected.km.toFixed(2)} km, estimated from the TomTom midpoint speed of {traffic?.speeds.get(samplePoint(selected))} km/h.</p>
   <p>{result===best ? 'Recommended: this path serves the most waiting passengers, with the shortest estimated driving time among paths serving that many.' :
-    result.people<best.people ? 'This path serves '+(best.people-result.people)+' fewer passengers than '+best.route.service+'. Crowd coverage has first priority.' :
-    result.g>best.g ? 'Both paths serve the same crowd. This path takes an estimated '+(result.g-best.g).toFixed(1)+' minutes longer.' :
+    best && result.people<best.people ? 'This path serves '+(best.people-result.people)+' fewer passengers than '+best.route.service+'. Crowd coverage has first priority.' :
+    best && result.g>best.g ? 'Both paths serve the same crowd. This path takes an estimated '+(result.g-best.g).toFixed(1)+' minutes longer.' :
     'This path ties the recommended path on crowd coverage and estimated time.'}</p>
   {ranked.length===1 && <p>Only one published direct path qualifies for these terminals under the current closure and traffic conditions.</p>}
   <p>Each bus starts empty with 60 seats. All assigned passengers travel to {to}.</p>
