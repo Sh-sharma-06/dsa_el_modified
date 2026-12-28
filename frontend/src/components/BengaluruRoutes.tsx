@@ -4,6 +4,7 @@ import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMapEvents,
 import type { LatLngTuple } from 'leaflet';
 import {
   busesNeeded,
+  countRoutePassengers,
   dist,
   rankServiceRoutes,
   roadDistance,
@@ -11,6 +12,7 @@ import {
   searchServiceGraph,
   xy,
   type Closure,
+  type RouteSearchResult,
   type RouteService as Service,
 } from '../lib/routeGraph';
 import { HowItWorksStrip } from './HowItWorksStrip';
@@ -217,8 +219,74 @@ export default function BengaluruRoutes() {
     }
   }
   const crowd: Record<string, number> = mode === 'manual' ? manualCrowd : peakCrowds[period as keyof typeof peakCrowds];
-  const best = options.length ? searchServiceGraph(options, crowd, blocks, effectiveSpeeds) : null;
-  const ranked = options.length ? rankServiceRoutes(options, crowd, blocks, effectiveSpeeds) : [];
+  const localBest = options.length ? searchServiceGraph(options, crowd, blocks, effectiveSpeeds) : null;
+  const localRanked = options.length ? rankServiceRoutes(options, crowd, blocks, effectiveSpeeds) : [];
+
+  const backendKey = JSON.stringify({
+    routes: options.map((route, index) => ({
+      index,
+      speed_kmh: effectiveSpeeds.get(samplePoint(route)) ?? FALLBACK_SPEED_KMH,
+      people: countRoutePassengers(route.stops, crowd),
+    })),
+    closures: blocks.map((b) => [Number(b.point[0].toFixed(6)), Number(b.point[1].toFixed(6))]),
+  });
+  const [backendResult, setBackendResult] = useState<{
+    key: string;
+    best: RouteSearchResult | null;
+    ranked: RouteSearchResult[];
+  } | null>(null);
+  useEffect(() => {
+    if (!options.length) return;
+    let active = true;
+    const payload = {
+      routes: options.map((route, index) => ({
+        index,
+        speed_kmh: effectiveSpeeds.get(samplePoint(route)) ?? FALLBACK_SPEED_KMH,
+        people: countRoutePassengers(route.stops, crowd),
+        path: route.path,
+      })),
+      closures: blocks.map((b) => b.point),
+    };
+    fetch('/api/planner/route', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          best_index: number;
+          ranked: Array<{ index: number; people: number; minutes: number; km: number }>;
+        };
+        if (!active || !Array.isArray(data.ranked)) return;
+        const rankedEntries: RouteSearchResult[] = data.ranked
+          .map((row) => {
+            const route = options[row.index];
+            if (!route) return null;
+            const speed = effectiveSpeeds.get(samplePoint(route)) ?? FALLBACK_SPEED_KMH;
+            return {
+              route,
+              minutesPerKm: speed > 0 ? 60 / speed : 0,
+              g: row.minutes,
+              people: row.people,
+            };
+          })
+          .filter((item): item is RouteSearchResult => item !== null);
+        const bestEntry = rankedEntries.find((e) => options.indexOf(e.route) === data.best_index) ?? rankedEntries[0] ?? null;
+        setBackendResult({ key: backendKey, best: bestEntry, ranked: rankedEntries });
+      })
+      .catch(() => {
+        /* Backend offline: keep local graph A* fallback seamlessly. */
+      });
+    return () => {
+      active = false;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backendKey]);
+
+  const usingBackend = backendResult?.key === backendKey;
+  const best = usingBackend ? backendResult.best : localBest;
+  const ranked = usingBackend ? backendResult.ranked : localRanked;
   const result = ranked.find((entry) => entry.route === alternative) ?? best ?? undefined;
   const selected = result?.route;
   const usedFallbackSpeed = selected ? fallbackPoints.has(samplePoint(selected)) : false;

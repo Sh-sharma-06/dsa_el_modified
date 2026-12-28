@@ -78,6 +78,7 @@ Status api_json_moves(const AppCtx *ctx, int limit, char **out);
 Status api_json_nowcast(const AppCtx *ctx, char **out);
 Status api_json_sim_config(AppCtx *ctx, const char *body, char **out);
 Status api_json_replay_compare(AppCtx *ctx, const char *body, char **out);
+Status api_json_planner_route(AppCtx *ctx, const char *body, char **out);
 Status api_json_handle_allocate(AppCtx *ctx, const char *body, char **out);
 Status api_json_handle_inject(AppCtx *ctx, const char *body, char **out);
 Status api_json_handle_route_optimize(AppCtx *ctx, const char *body, char **out);

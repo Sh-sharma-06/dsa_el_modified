@@ -295,7 +295,8 @@ static int api_request_handler(struct mg_connection *conn, void *cbdata) {
     } crowd_actions[] = {
         {"/api/multiplier", api_json_multiplier}, {"/api/drill", api_json_drill},
         {"/api/sim/ride", api_json_ride}, {"/api/config/sim", api_json_sim_config},
-        {"/api/replay/compare", api_json_replay_compare}
+        {"/api/replay/compare", api_json_replay_compare},
+        {"/api/planner/route", api_json_planner_route}
     };
     for (size_t i=0;i<sizeof(crowd_actions)/sizeof(crowd_actions[0]);i++) {
         if (strcmp(uri,crowd_actions[i].uri)) continue;

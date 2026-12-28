@@ -1,4 +1,5 @@
 #include "api_json.h"
+#include "planner.h"
 #include "drill.h"
 #include <float.h>
 #include <limits.h>
@@ -2454,5 +2455,189 @@ Status api_json_bus_timeline(const AppCtx *ctx, int bus_id, char **out) {
     cJSON_AddNumberToObject(root, "bus_id", (double)bus_id);
     cJSON_AddBoolToObject(root, "drop_offs_simulated", 1);
     cJSON_AddItemToObject(root, "events", arr);
+    return print_and_free(root, out);
+}
+
+Status api_json_planner_route(AppCtx *ctx, const char *body, char **out) {
+    (void)ctx;
+    if (!body || !out) return STATUS_ERR_NULL;
+    *out = NULL;
+
+    cJSON *input = cJSON_ParseWithOpts(body, NULL, 1);
+    if (!cJSON_IsObject(input)) {
+        cJSON_Delete(input);
+        return STATUS_ERR_INVALID;
+    }
+
+    cJSON *routes_arr = cJSON_GetObjectItemCaseSensitive(input, "routes");
+    if (!cJSON_IsArray(routes_arr)) {
+        cJSON_Delete(input);
+        return STATUS_ERR_INVALID;
+    }
+
+    int n_routes_i = cJSON_GetArraySize(routes_arr);
+    if (n_routes_i < 0 || n_routes_i > 256) {
+        cJSON_Delete(input);
+        return STATUS_ERR_INVALID;
+    }
+    size_t n_routes = (size_t)n_routes_i;
+
+    PlannerPoint *closures = NULL;
+    size_t n_closures = 0U;
+    cJSON *closures_arr = cJSON_GetObjectItemCaseSensitive(input, "closures");
+    if (closures_arr) {
+        if (!cJSON_IsArray(closures_arr)) {
+            cJSON_Delete(input);
+            return STATUS_ERR_INVALID;
+        }
+        int nc = cJSON_GetArraySize(closures_arr);
+        if (nc < 0 || nc > 16) {
+            cJSON_Delete(input);
+            return STATUS_ERR_INVALID;
+        }
+        n_closures = (size_t)nc;
+        if (n_closures > 0U) {
+            closures = (PlannerPoint *)calloc(n_closures, sizeof(PlannerPoint));
+            if (!closures) {
+                cJSON_Delete(input);
+                return STATUS_ERR_NOMEM;
+            }
+            for (size_t i = 0; i < n_closures; i++) {
+                cJSON *pt = cJSON_GetArrayItem(closures_arr, (int)i);
+                if (!cJSON_IsArray(pt) || cJSON_GetArraySize(pt) != 2) {
+                    free(closures);
+                    cJSON_Delete(input);
+                    return STATUS_ERR_INVALID;
+                }
+                cJSON *lat = cJSON_GetArrayItem(pt, 0);
+                cJSON *lng = cJSON_GetArrayItem(pt, 1);
+                if (!cJSON_IsNumber(lat) || !cJSON_IsNumber(lng) ||
+                    !isfinite(lat->valuedouble) || !isfinite(lng->valuedouble)) {
+                    free(closures);
+                    cJSON_Delete(input);
+                    return STATUS_ERR_INVALID;
+                }
+                closures[i].lat = lat->valuedouble;
+                closures[i].lng = lng->valuedouble;
+            }
+        }
+    }
+
+    PlannerRouteInput *routes = NULL;
+    PlannerPoint **paths = NULL;
+    if (n_routes > 0U) {
+        routes = (PlannerRouteInput *)calloc(n_routes, sizeof(PlannerRouteInput));
+        paths = (PlannerPoint **)calloc(n_routes, sizeof(PlannerPoint *));
+        if (!routes || !paths) {
+            free(routes);
+            free(paths);
+            free(closures);
+            cJSON_Delete(input);
+            return STATUS_ERR_NOMEM;
+        }
+    }
+
+    Status st = STATUS_OK;
+    for (size_t r = 0; r < n_routes; r++) {
+        cJSON *obj = cJSON_GetArrayItem(routes_arr, (int)r);
+        if (!cJSON_IsObject(obj)) {
+            st = STATUS_ERR_INVALID;
+            break;
+        }
+        cJSON *idx_item = cJSON_GetObjectItemCaseSensitive(obj, "index");
+        cJSON *spd_item = cJSON_GetObjectItemCaseSensitive(obj, "speed_kmh");
+        cJSON *ppl_item = cJSON_GetObjectItemCaseSensitive(obj, "people");
+        cJSON *path_arr = cJSON_GetObjectItemCaseSensitive(obj, "path");
+        if (!cJSON_IsNumber(idx_item) || !cJSON_IsNumber(spd_item) ||
+            !cJSON_IsNumber(ppl_item) || !cJSON_IsArray(path_arr)) {
+            st = STATUS_ERR_INVALID;
+            break;
+        }
+        int plen_i = cJSON_GetArraySize(path_arr);
+        if (plen_i < 0 || plen_i > 2048) {
+            st = STATUS_ERR_INVALID;
+            break;
+        }
+        size_t plen = (size_t)plen_i;
+        if (plen > 0U) {
+            paths[r] = (PlannerPoint *)calloc(plen, sizeof(PlannerPoint));
+            if (!paths[r]) {
+                st = STATUS_ERR_NOMEM;
+                break;
+            }
+            for (size_t i = 0; i < plen; i++) {
+                cJSON *pt = cJSON_GetArrayItem(path_arr, (int)i);
+                if (!cJSON_IsArray(pt) || cJSON_GetArraySize(pt) != 2) {
+                    st = STATUS_ERR_INVALID;
+                    break;
+                }
+                cJSON *lat = cJSON_GetArrayItem(pt, 0);
+                cJSON *lng = cJSON_GetArrayItem(pt, 1);
+                if (!cJSON_IsNumber(lat) || !cJSON_IsNumber(lng) ||
+                    !isfinite(lat->valuedouble) || !isfinite(lng->valuedouble)) {
+                    st = STATUS_ERR_INVALID;
+                    break;
+                }
+                paths[r][i].lat = lat->valuedouble;
+                paths[r][i].lng = lng->valuedouble;
+            }
+            if (st != STATUS_OK) break;
+        }
+        routes[r].index = (int)idx_item->valuedouble;
+        routes[r].speed_kmh = spd_item->valuedouble;
+        routes[r].people = (int)ppl_item->valuedouble;
+        routes[r].path = paths[r];
+        routes[r].path_len = plen;
+    }
+
+    cJSON_Delete(input);
+
+    PlannerResult pr;
+    pr.best_index = -1;
+    pr.ranked = NULL;
+    pr.ranked_count = 0U;
+
+    if (st == STATUS_OK) {
+        st = planner_rank_routes(routes, n_routes, closures, n_closures, &pr);
+    }
+
+    if (paths) {
+        for (size_t r = 0; r < n_routes; r++) free(paths[r]);
+        free(paths);
+    }
+    free(routes);
+    free(closures);
+
+    if (st != STATUS_OK) {
+        planner_result_free(&pr);
+        return st;
+    }
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON *ranked_arr = cJSON_CreateArray();
+    if (!root || !ranked_arr) {
+        cJSON_Delete(root);
+        cJSON_Delete(ranked_arr);
+        planner_result_free(&pr);
+        return STATUS_ERR_NOMEM;
+    }
+    for (size_t i = 0; i < pr.ranked_count; i++) {
+        cJSON *row = cJSON_CreateObject();
+        if (!row) {
+            cJSON_Delete(ranked_arr);
+            cJSON_Delete(root);
+            planner_result_free(&pr);
+            return STATUS_ERR_NOMEM;
+        }
+        cJSON_AddNumberToObject(row, "index", (double)pr.ranked[i].index);
+        cJSON_AddNumberToObject(row, "people", (double)pr.ranked[i].people);
+        cJSON_AddNumberToObject(row, "minutes", sanitize_double(pr.ranked[i].minutes));
+        cJSON_AddNumberToObject(row, "km", sanitize_double(pr.ranked[i].km));
+        cJSON_AddNumberToObject(row, "nodes_explored", (double)pr.ranked[i].nodes_explored);
+        cJSON_AddItemToArray(ranked_arr, row);
+    }
+    cJSON_AddNumberToObject(root, "best_index", (double)pr.best_index);
+    cJSON_AddItemToObject(root, "ranked", ranked_arr);
+    planner_result_free(&pr);
     return print_and_free(root, out);
 }
