@@ -12,6 +12,7 @@ import { DispatchReplay } from './components/DispatchReplay';
 import { DsView } from './components/DsView';
 import { FleetBusTable, FleetHowItWorks, FleetTiles } from './components/FleetLayoutParts';
 import { MapView } from './components/MapView';
+import { MultiBusAssignment } from './components/MultiBusAssignment';
 import { BlockDialog } from './components/BlockDialog';
 import { PassengerCsvImport } from './components/PassengerCsvImport';
 import { SpareBusRecommendation } from './components/SpareBusRecommendation';
@@ -50,6 +51,7 @@ function FleetWorkspace() {
 
         <aside className="lr-col-answer" aria-label="Fleet recommendation">
           <SpareBusRecommendation />
+          <MultiBusAssignment />
         </aside>
 
         <div className="lr-below">
