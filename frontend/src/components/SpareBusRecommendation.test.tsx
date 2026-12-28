@@ -1,4 +1,4 @@
-import {render, screen} from '@testing-library/react';
+import {fireEvent, render, screen} from '@testing-library/react';
 import {expect, it, vi} from 'vitest';
 import {SpareBusRecommendation} from './SpareBusRecommendation';
 
@@ -26,4 +26,14 @@ it('shows the faster pickup when a spare bus can fill all 60 seats on either rou
   expect(await screen.findByText('South could pick up 60 extra passengers with one 60-seat bus.')).toBeVisible();
   expect(screen.getByText(/Available reserve: Bus 7.*2.0 min/)).toBeVisible();
   expect(screen.getByRole('row',{name:'North 90 0 60'})).toBeVisible();
+});
+
+it('renders the arrival-time view with an adjustable minute window defaulting to 10', async () => {
+  render(<SpareBusRecommendation/>);
+  const input = screen.getByLabelText('Count running buses arriving within') as HTMLInputElement;
+  expect(input.value).toBe('10');
+  expect(screen.getByTestId('spare-eta-view')).toHaveTextContent('North could pick up 60 extra passengers considering only buses arriving within 10 min.');
+  fireEvent.change(input, { target: { value: '5' } });
+  expect(input.value).toBe('5');
+  expect(screen.getByTestId('spare-eta-view')).toHaveTextContent('considering only buses arriving within 5 min.');
 });
