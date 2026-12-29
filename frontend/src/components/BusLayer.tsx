@@ -3,44 +3,71 @@ import L from 'leaflet';
 import { useMap } from 'react-leaflet';
 import type { BusState } from '../api/types';
 import { fleetCapacity, isNearFull, loadFraction } from '../lib/capacity';
+import { routeColor } from '../lib/format';
 import { busPosition, simNowS } from '../lib/interpolate';
 import { useMapState } from '../state/AppState';
 
 const FRAME_MS = 100;
 
-function loadRingColor(load: number, capacity: number): string {
-  const frac = capacity > 0 ? loadFraction(load, capacity) : 0;
-  if (frac >= 0.8) return '#dc2626';
-  if (frac >= 0.5) return '#d97706';
-  return '#16a34a';
+/** Picks white or dark text for readable contrast against a hex background color. */
+function contrastText(hex: string): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return '#ffffff';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return lum > 0.62 ? '#0f172a' : '#ffffff';
 }
 
-function createSingleBusIcon(bus: BusState, capacity: number, dimmed: boolean): L.DivIcon {
-  const ring = loadRingColor(bus.load, capacity);
-  const opacity = dimmed ? 0.22 : 1;
+function createSingleBusIcon(bus: BusState): L.DivIcon {
+  const bg = bus.route >= 0 ? routeColor(bus.route) : '#e2e8f0';
+  const fg = bus.route >= 0 ? contrastText(bg) : '#0f172a';
   return L.divIcon({
     className: 'bus-div-icon',
     iconSize: [28, 28],
     iconAnchor: [14, 14],
-    html: `<div class="lr-bus-dot" style="border-color:${ring};opacity:${opacity}" title="Bus ${bus.id}: ${bus.load}/${capacity || '?'}">${bus.id}</div>`,
+    html: `<div class="lr-bus-dot" style="background-color:${bg};color:${fg}">${bus.id}</div>`,
   });
 }
 
-function createGroupIcon(count: number, label: string | null, ringColor: string, dimmed: boolean): L.DivIcon {
-  const opacity = dimmed ? 0.25 : 1;
+function createGroupIcon(count: number, label: string | null, bg: string): L.DivIcon {
   if (label) {
     return L.divIcon({
       className: 'bus-div-icon',
       iconSize: [86, 26],
       iconAnchor: [43, 13],
-      html: `<div class="lr-bus-reserve" style="opacity:${opacity}">${label} (${count})</div>`,
+      html: `<div class="lr-bus-reserve">${label} (${count})</div>`,
     });
   }
+  const fg = contrastText(bg);
   return L.divIcon({
     className: 'bus-div-icon',
     iconSize: [30, 30],
     iconAnchor: [15, 15],
-    html: `<div class="lr-bus-group" style="border-color:${ringColor};opacity:${opacity}">×${count}</div>`,
+    html: `<div class="lr-bus-group" style="background-color:${bg};color:${fg}">×${count}</div>`,
+  });
+}
+
+function createLegacyBusIcon(bus: BusState, capacity: number): L.DivIcon {
+  const nearFull = isNearFull(bus.load, capacity);
+  const pct = Math.round(Math.min(1, Math.max(0, loadFraction(bus.load, capacity))) * 100);
+  const bg = bus.route >= 0 ? routeColor(bus.route) : '#e2e8f0';
+  const fg = contrastText(bg);
+  return L.divIcon({
+    className: 'bus-div-icon',
+    iconSize: [52, nearFull ? 48 : 38],
+    iconAnchor: [26, 12],
+    html: [
+      `<div class="bus-marker-wrap${nearFull ? ' bus-marker-wrap--near-full' : ''}">`,
+      `<span class="bus-marker-pill" style="background-color:${bg};color:${fg}">${bus.id}</span>`,
+      `<span class="bus-load">`,
+      `<span>${bus.load}${capacity ? '/' + capacity : ''}</span>`,
+      capacity ? `<span class="bus-load-track"><span class="bus-load-fill${nearFull ? ' bus-load-fill--near-full' : ''}" style="width:${pct}%"></span></span>` : '',
+      nearFull ? `<span class="bus-near-full-badge">near full</span>` : '',
+      `</span>`,
+      `</div>`,
+    ].join(''),
   });
 }
 
@@ -70,33 +97,13 @@ function groupPopupHtml(
 }
 
 /**
- * Imperatively updates clean Leaflet bus markers every 100 ms.
- * - Single buses show only their number inside a small circle with load-colored ring.
- * - Buses sharing the same coordinates are grouped into one expandable marker.
- * - Reserve buses are grouped into one "Reserve" marker at the depot.
- * - Route filter highlights matching buses and fades others.
+ * Imperatively updates Leaflet bus markers every 100 ms.
+ * - compactMarkers=true (Fleet optimization): route-colored circles with 2px white border,
+ *   showing only the bus number with readable contrast text; reserve buses in light grey;
+ *   overlapping buses grouped into expandable count markers.
+ * - When routeFilter is set to a single route (R1..R6), ONLY buses on that route are rendered
+ *   and reserve buses are hidden.
  */
-function createLegacyBusIcon(bus: BusState, capacity: number): L.DivIcon {
-  const nearFull = isNearFull(bus.load, capacity);
-  const pct = Math.round(Math.min(1, Math.max(0, loadFraction(bus.load, capacity))) * 100);
-  const ring = loadRingColor(bus.load, capacity);
-  return L.divIcon({
-    className: 'bus-div-icon',
-    iconSize: [52, nearFull ? 48 : 38],
-    iconAnchor: [26, 12],
-    html: [
-      `<div class="bus-marker-wrap${nearFull ? ' bus-marker-wrap--near-full' : ''}">`,
-      `<span class="bus-marker-pill" style="background-color:${ring}">${bus.id}</span>`,
-      `<span class="bus-load">`,
-      `<span>${bus.load}${capacity ? '/' + capacity : ''}</span>`,
-      capacity ? `<span class="bus-load-track"><span class="bus-load-fill${nearFull ? ' bus-load-fill--near-full' : ''}" style="width:${pct}%"></span></span>` : '',
-      nearFull ? `<span class="bus-near-full-badge">near full</span>` : '',
-      `</span>`,
-      `</div>`,
-    ].join(''),
-  });
-}
-
 export function BusLayer({
   routeFilter = null,
   compactMarkers = false,
@@ -131,13 +138,17 @@ export function BusLayer({
       >();
 
       for (const bus of state.buses) {
+        if (bus.state === 'reserve') {
+          if (activeRoute !== null) continue; // Hide reserve buses when a single route is selected.
+          const pos = busPosition(bus, geometry, stops, nowS);
+          if (!pos) continue;
+          reserveEntries.push({ bus, capacity: fleetCapacity(bus, config), pos });
+          continue;
+        }
+        if (activeRoute !== null && bus.route !== activeRoute) continue; // Remove other routes' buses.
         const pos = busPosition(bus, geometry, stops, nowS);
         if (!pos) continue;
         const capacity = fleetCapacity(bus, config);
-        if (bus.state === 'reserve') {
-          reserveEntries.push({ bus, capacity, pos });
-          continue;
-        }
         const key = `${pos[0].toFixed(4)},${pos[1].toFixed(4)}`;
         const existing = clusters.get(key);
         if (existing) {
@@ -179,28 +190,26 @@ export function BusLayer({
         }
       };
 
-      // Reserve buses grouped into one marker at depot.
-      if (reserveEntries.length > 0) {
+      // Reserve buses grouped into one light-grey marker at depot when viewing All routes.
+      if (reserveEntries.length > 0 && activeRoute === null) {
         const rPos = reserveEntries[0].pos;
-        const dimmed = activeRoute !== null;
-        const metaKey = `reserve|${reserveEntries.map((e) => e.bus.id).join(',')}|${dimmed ? 1 : 0}`;
+        const metaKey = `reserve|${reserveEntries.map((e) => e.bus.id).join(',')}`;
         upsert(
           'reserve-group',
           [rPos[0], rPos[1]],
-          createGroupIcon(reserveEntries.length, 'Reserve', '#64748b', dimmed),
+          createGroupIcon(reserveEntries.length, 'Reserve', '#e2e8f0'),
           `Reserve buses: ${reserveEntries.length} (click to list)`,
           groupPopupHtml(`Reserve buses (${reserveEntries.length})`, reserveEntries),
           metaKey,
-          dimmed ? 50 : 120,
+          120,
         );
       }
 
       for (const [, cluster] of clusters) {
         if (!compactMarkers) {
           for (const { bus, capacity } of cluster.entries) {
-            const dimmed = activeRoute !== null && bus.route !== activeRoute;
             const markerKey = `bus-${bus.id}`;
-            const metaKey = `l|${bus.id}|${bus.state}|${bus.route}|${bus.load}|${capacity}|${dimmed ? 1 : 0}`;
+            const metaKey = `l|${bus.id}|${bus.state}|${bus.route}|${bus.load}|${capacity}`;
             const tooltip = `Bus ${bus.id} · R${bus.route + 1} · Load ${bus.load}/${capacity || '?'}`;
             upsert(
               markerKey,
@@ -209,45 +218,39 @@ export function BusLayer({
               tooltip,
               groupPopupHtml(`Bus #${bus.id}`, [{ bus, capacity }]),
               metaKey,
-              dimmed ? 80 : 250,
+              250,
             );
           }
           continue;
         }
         if (cluster.entries.length === 1) {
           const { bus, capacity } = cluster.entries[0];
-          const dimmed = activeRoute !== null && bus.route !== activeRoute;
           const markerKey = `bus-${bus.id}`;
-          const metaKey = `s|${bus.id}|${bus.state}|${bus.route}|${bus.load}|${capacity}|${dimmed ? 1 : 0}`;
+          const metaKey = `s|${bus.id}|${bus.state}|${bus.route}|${bus.load}|${capacity}`;
           const tooltip = `Bus ${bus.id} · R${bus.route + 1} · Load ${bus.load}/${capacity || '?'}`;
           upsert(
             markerKey,
             [cluster.pos[0], cluster.pos[1]],
-            createSingleBusIcon(bus, capacity, dimmed),
+            createSingleBusIcon(bus),
             tooltip,
             groupPopupHtml(`Bus #${bus.id}`, cluster.entries),
             metaKey,
-            dimmed ? 80 : 250,
+            250,
           );
         } else {
           const ids = cluster.entries.map((e) => e.bus.id).sort((a, b) => a - b);
-          const anyOnFilter =
-            activeRoute === null || cluster.entries.some((e) => e.bus.route === activeRoute);
-          const maxFrac = Math.max(
-            ...cluster.entries.map((e) => (e.capacity > 0 ? loadFraction(e.bus.load, e.capacity) : 0)),
-          );
-          const ring = maxFrac >= 0.8 ? '#dc2626' : maxFrac >= 0.5 ? '#d97706' : '#16a34a';
+          const groupBg = cluster.entries[0].bus.route >= 0 ? routeColor(cluster.entries[0].bus.route) : '#e2e8f0';
           const markerKey = `grp-${ids.join('-')}`;
-          const metaKey = `g|${ids.join(',')}|${Math.round(maxFrac * 100)}|${anyOnFilter ? 1 : 0}`;
+          const metaKey = `g|${ids.join(',')}|${groupBg}`;
           const tooltip = `${cluster.entries.length} buses here (click to expand)`;
           upsert(
             markerKey,
             [cluster.pos[0], cluster.pos[1]],
-            createGroupIcon(cluster.entries.length, null, ring, !anyOnFilter),
+            createGroupIcon(cluster.entries.length, null, groupBg),
             tooltip,
             groupPopupHtml(`${cluster.entries.length} buses at this location`, cluster.entries),
             metaKey,
-            anyOnFilter ? 260 : 85,
+            260,
           );
         }
       }

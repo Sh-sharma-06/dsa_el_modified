@@ -108,7 +108,9 @@ export function SpareBusRecommendation() {
 
   const clockS = (state?.clock_min ?? 0) * 60;
   const maxEtaS = Math.max(1, windowMin) * 60;
-  const etaReady = busPairs.length === 0 || busEtas?.key === pairKey;
+  // Keep previous ETA results while refreshing so the UI does not flash dashes or "checking...".
+  const etaHasData = busPairs.length === 0 || busEtas !== null;
+  const etaReady = etaHasData;
   const etaRows = candidates.map((row) => {
     const runningOnRoute = (state?.buses ?? []).filter(bus => bus.state === 'running' && bus.route === row.route.id);
     let nearbyBuses = 0;
@@ -118,7 +120,7 @@ export function SpareBusRecommendation() {
       const moveRemainS = bus.motion?.moving ? Math.max(0, bus.motion.arrive_s - clockS) : 0;
       const bestTripS = row.pickups.reduce((best, to) => {
         if (from === to) return Math.min(best, moveRemainS);
-        const legS = busEtas?.key === pairKey ? (busEtas.values.get(`${from}->${to}`) ?? Infinity) : Infinity;
+        const legS = busEtas?.values.get(`${from}->${to}`) ?? Infinity;
         return Math.min(best, moveRemainS + legS);
       }, Infinity);
       if (bestTripS <= maxEtaS) {

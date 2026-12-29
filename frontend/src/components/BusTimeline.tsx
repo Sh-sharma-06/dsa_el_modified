@@ -23,12 +23,12 @@ interface BusTimelineResponse {
   events: TimelineEvent[];
 }
 
-/** Visual horizontal stop timeline for a selected bus ("Where are the passengers?"). */
+/** Visual horizontal stop line for a selected bus ("Where are the passengers?"). */
 export function BusTimeline() {
-  const { state, stops, connectionStatus } = useAppState();
+  const { state, stops, config, connectionStatus } = useAppState();
   const [showAllBuses, setShowAllBuses] = useState(false);
   const [selectedBusId, setSelectedBusId] = useState<number>(-1);
-  const [data, setData] = useState<{ key: string; payload: BusTimelineResponse } | null>(null);
+  const [data, setData] = useState<{ busId: number; payload: BusTimelineResponse } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const allBuses = state?.buses ?? [];
@@ -42,7 +42,10 @@ export function BusTimeline() {
 
   const stopNames = new Map(stops.map((s) => [s.idx, s.name]));
   const refreshKey = `${activeBusId}|${state?.clock_min ? Math.floor(state.clock_min) : 0}`;
-  const current = data?.key === refreshKey ? data.payload : null;
+  // Keep previous values for the same bus while refreshing so the timeline never flashes blank.
+  const current = data?.busId === activeBusId ? data.payload : null;
+  const capacity =
+    allBuses.find((b) => b.id === activeBusId)?.capacity ?? config?.capacity ?? 60;
   const totalPaxInSystem =
     allBuses.reduce((sum, b) => sum + b.load, 0) +
     (state?.queues ?? []).reduce((sum, q) => sum + q.waiting, 0);
@@ -53,7 +56,7 @@ export function BusTimeline() {
     getJson<BusTimelineResponse>(`/api/bus/${activeBusId}/timeline`)
       .then((res) => {
         if (!active) return;
-        setData({ key: refreshKey, payload: res });
+        setData({ busId: activeBusId, payload: res });
         setError(null);
       })
       .catch((err: unknown) => {
@@ -110,16 +113,22 @@ export function BusTimeline() {
               <div className="lr-stop-line" aria-label={`Horizontal stop line for Bus ${activeBusId}`}>
                 {current.events.slice(-10).map((ev, idx) => {
                   const onboardAfter = Math.max(0, ev.onboard_before - ev.got_off + ev.boarded);
+                  const fillPct = Math.min(100, Math.round((onboardAfter / Math.max(1, capacity)) * 100));
                   return (
                     <div key={`${ev.time_min}-${ev.stop_idx}-${idx}`} className="lr-stop-node">
                       <div className="lr-stop-dot" />
                       <div className="lr-stop-name">{ev.stop_name || stopNames.get(ev.stop_idx) || `Stop ${ev.stop_idx}`}</div>
                       <div className="lr-stop-time">{clockHHMM(ev.time_min)}</div>
                       <div className="lr-stop-stats">
-                        <span>+{ev.boarded} on</span>
-                        <span>−{ev.got_off} off (sim)</span>
-                        <span><strong>{onboardAfter}</strong> inside</span>
-                        {ev.left_waiting > 0 && <span className="lr-stop-left">{ev.left_waiting} left</span>}
+                        <span className="lr-stop-on">+{ev.boarded} got on</span>
+                        <span className="lr-stop-off">−{ev.got_off} got off (sim)</span>
+                        <div className="lr-stop-cap">
+                          <div className="lr-bar-track">
+                            <div className="lr-bar-fill lr-bar-fill--best" style={{ width: `${fillPct}%` }} />
+                          </div>
+                          <span><strong>{onboardAfter}</strong>/{capacity} inside</span>
+                        </div>
+                        {ev.left_waiting > 0 && <span className="lr-stop-left">{ev.left_waiting} left waiting</span>}
                       </div>
                     </div>
                   );

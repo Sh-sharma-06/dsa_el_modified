@@ -208,22 +208,23 @@ const RouteGeometryLayerInner = memo(
     if (!geometry) {
       return null;
     }
+    const visibleLegs =
+      routeFilter === null
+        ? geometry.legs
+        : geometry.legs.filter((leg) => leg.route === routeFilter);
     return (
       <>
-        {geometry.legs.map((leg) => {
-          const dimmed = routeFilter !== null && leg.route !== routeFilter;
-          return (
-            <Polyline
-              key={`leg-${leg.route}-${leg.leg}`}
-              positions={leg.path}
-              pathOptions={{
-                color: routeColor(leg.route),
-                weight: dimmed ? 2 : routeFilter !== null ? 5 : 3,
-                opacity: dimmed ? 0.2 : 0.85,
-              }}
-            />
-          );
-        })}
+        {visibleLegs.map((leg) => (
+          <Polyline
+            key={`leg-${leg.route}-${leg.leg}`}
+            positions={leg.path}
+            pathOptions={{
+              color: routeColor(leg.route),
+              weight: routeFilter !== null ? 5 : 3,
+              opacity: routeFilter !== null ? 1 : 0.85,
+            }}
+          />
+        ))}
         <Pane name="blocked-roads" style={{ zIndex: 450 }}>
           {geometry.blocked.map((seg, idx) => (
             <Polyline
@@ -548,7 +549,7 @@ function createStopPopupHandle(
   };
 }
 
-function StopMarkersLayer() {
+function StopMarkersLayer({ routeFilter = null }: { routeFilter?: number | null }) {
   const map = useMap();
   const {
     stops,
@@ -582,7 +583,9 @@ function StopMarkersLayer() {
     }
 
     const active = new Set<number>();
-    for (const stop of stops) {
+    const visibleStops =
+      routeFilter === null ? stops : stops.filter((s) => s.route === routeFilter);
+    for (const stop of visibleStops) {
       active.add(stop.idx);
       const isSelected = selectedStopIdx === stop.idx;
       const style: L.CircleMarkerOptions = {
@@ -623,6 +626,7 @@ function StopMarkersLayer() {
   }, [
     map,
     stops,
+    routeFilter,
     selectedStopIdx,
     getLatestTelemetry,
     refreshStops,
@@ -905,6 +909,48 @@ function MapToastOverlay() {
  * Interactive Leaflet map wrapped in React.memo and decoupled from 1 Hz state
  * updates so polling does not trigger React commits in the map tree.
  */
+function MapResizeInvalidator() {
+  const map = useMap();
+  useEffect(() => {
+    const container = map.getContainer();
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => map.invalidateSize())
+        : null;
+    ro?.observe(container);
+    const t = window.setTimeout(() => map.invalidateSize(), 120);
+    return () => {
+      ro?.disconnect();
+      window.clearTimeout(t);
+    };
+  }, [map]);
+  return null;
+}
+
+function FitBoundsOnRouteFilter({ routeFilter }: { routeFilter: number | null }) {
+  const map = useMap();
+  const { geometry, stops } = useMapState();
+  const prevRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (prevRef.current === routeFilter) return;
+    prevRef.current = routeFilter;
+    const pts: L.LatLngTuple[] = [];
+    if (routeFilter !== null && geometry) {
+      for (const leg of geometry.legs) {
+        if (leg.route === routeFilter) {
+          for (const p of leg.path) pts.push(p);
+        }
+      }
+    } else if (stops.length > 0) {
+      for (const s of stops) pts.push([s.lat, s.lng]);
+    }
+    if (pts.length > 1) {
+      map.fitBounds(L.latLngBounds(pts), { padding: [32, 32], maxZoom: 15 });
+    }
+  }, [map, routeFilter, geometry, stops]);
+  return null;
+}
+
 export const MapView = memo(function MapView({
   routeFilter = null,
   compactMarkers = false,
@@ -925,12 +971,14 @@ export const MapView = memo(function MapView({
               url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
               attribution="© OpenStreetMap contributors"
             />
+            <MapResizeInvalidator />
             <FitBoundsOnStops />
+            <FitBoundsOnRouteFilter routeFilter={routeFilter} />
             <PanController />
             <RouteGeometryLayer routeFilter={routeFilter} />
             <SelectedBlockDetourLayer />
             <OptimizedPathLayer />
-            <StopMarkersLayer />
+            <StopMarkersLayer routeFilter={routeFilter} />
             <RoadModeMapLayer />
             <BusLayer routeFilter={routeFilter} compactMarkers={compactMarkers} />
           </MapContainer>

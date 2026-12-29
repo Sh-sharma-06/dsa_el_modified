@@ -49,6 +49,18 @@ function Frame({ path }: { path: LatLngTuple[] }) {
   useEffect(() => {
     map.fitBounds(path, { padding: [30, 30], maxZoom: 16 });
   }, [map, path]);
+  useEffect(() => {
+    const container = map.getContainer();
+    const ro = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => map.invalidateSize())
+      : null;
+    ro?.observe(container);
+    const t = window.setTimeout(() => map.invalidateSize(), 120);
+    return () => {
+      ro?.disconnect();
+      window.clearTimeout(t);
+    };
+  }, [map]);
   return null;
 }
 
@@ -154,7 +166,7 @@ export default function BengaluruRoutes() {
   const [alternative, setAlternative] = useState<Service | null>(null);
   const [mode, setMode] = useState('manual');
   const [period, setPeriod] = useState('morning');
-  const [showLabels, setShowLabels] = useState(true);
+  const [showLabels, setShowLabels] = useState(false);
   const [showOriginalPath, setShowOriginalPath] = useState(true);
 
   function reset() {

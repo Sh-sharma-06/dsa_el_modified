@@ -34,12 +34,22 @@ export function FleetEvalInsights() {
   }));
 
   const cold = evalData?.coldstart;
-  const seenRf = cold?.seen.find((m) => m.model.toLowerCase().includes('rf'));
-  const seenMa = cold?.seen.find((m) => m.model.toLowerCase().includes('ma'));
-  const unseenRf = cold?.unseen.find((m) => m.model.toLowerCase().includes('rf'));
-  const unseenMa = cold?.unseen.find((m) => m.model.toLowerCase().includes('ma'));
+  const findModel = (list: typeof cold extends undefined ? never : NonNullable<typeof cold>['seen'], kind: 'rf' | 'ma') =>
+    list.find((m) => {
+      const name = m.model.toLowerCase();
+      return kind === 'rf'
+        ? name === 'random_forest' || name.includes('forest') || name === 'rf'
+        : name === 'moving_average' || name.includes('moving') || name === 'ma';
+    });
+  const seenRf = cold ? findModel(cold.seen, 'rf') : undefined;
+  const seenMa = cold ? findModel(cold.seen, 'ma') : undefined;
+  const unseenRf = cold ? findModel(cold.unseen, 'rf') : undefined;
+  const unseenMa = cold ? findModel(cold.unseen, 'ma') : undefined;
 
-  const forecastChart = cold
+  const hasForecastData = Boolean(
+    seenRf || seenMa || unseenRf || unseenMa,
+  );
+  const forecastChart = hasForecastData
     ? [
         {
           split: 'Seen stops',
@@ -115,9 +125,11 @@ export function FleetEvalInsights() {
       {/* e) How good is the demand forecast? */}
       <section className="lr-card">
         <h2 className="lr-card-title">How good is the demand forecast?</h2>
-        {!cold ? (
+        {!cold || !hasForecastData ? (
           <p className="lr-help">
-            {missing ? 'Run `make eval` in the backend to load forecast holdout metrics.' : 'Loading forecast accuracy…'}
+            {missing || (cold && !hasForecastData)
+              ? 'Forecast holdout data is unavailable. Run `make eval` in the backend to generate it.'
+              : 'Loading forecast accuracy…'}
           </p>
         ) : (
           <>
