@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import './styles.css';
 import './layoutRedesign.css';
 import BengaluruRoutes from './components/BengaluruRoutes';
+import { BunchingAlert } from './components/BunchingAlert';
 import { BusTimeline } from './components/BusTimeline';
 import { CompareView } from './components/CompareView';
 import { ControlPanel } from './components/ControlPanel';
@@ -52,6 +53,7 @@ function FleetWorkspace() {
         <aside className="lr-col-answer" aria-label="Fleet recommendation">
           <SpareBusRecommendation />
           <MultiBusAssignment />
+          <BunchingAlert />
         </aside>
 
         <div className="lr-below">
