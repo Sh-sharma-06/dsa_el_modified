@@ -1,5 +1,7 @@
 #include "api_json.h"
 #include "planner.h"
+#include "traffic_client.h"
+#include <curl/curl.h>
 #include "drill.h"
 #include <float.h>
 #include <limits.h>
@@ -2639,5 +2641,105 @@ Status api_json_planner_route(AppCtx *ctx, const char *body, char **out) {
     cJSON_AddNumberToObject(root, "best_index", (double)pr.best_index);
     cJSON_AddItemToObject(root, "ranked", ranked_arr);
     planner_result_free(&pr);
+    return print_and_free(root, out);
+}
+
+typedef struct CurlMemBuf {
+    char *data;
+    size_t len;
+} CurlMemBuf;
+
+static size_t curl_mem_write(void *contents, size_t size, size_t nmemb, void *userp) {
+    size_t bytes = size * nmemb;
+    CurlMemBuf *mb = (CurlMemBuf *)userp;
+    if (bytes == 0U || mb->len + bytes > 65536U) return 0U;
+    char *next = (char *)realloc(mb->data, mb->len + bytes + 1U);
+    if (!next) return 0U;
+    mb->data = next;
+    memcpy(mb->data + mb->len, contents, bytes);
+    mb->len += bytes;
+    mb->data[mb->len] = '\0';
+    return bytes;
+}
+
+Status api_json_traffic_flow(const char *point, int *http_status_out, char **out) {
+    if (!out || !http_status_out) return STATUS_ERR_NULL;
+    *out = NULL;
+    *http_status_out = 500;
+
+    if (!point || point[0] == '\0') {
+        *http_status_out = 400;
+        *out = api_json_error("invalid_argument", "Choose a point in Bengaluru.");
+        return STATUS_OK;
+    }
+
+    double lat = 0.0;
+    double lng = 0.0;
+    char extra = '\0';
+    if (sscanf(point, "%lf,%lf%c", &lat, &lng, &extra) != 2 ||
+        !isfinite(lat) || !isfinite(lng) ||
+        lat < 12.0 || lat > 14.0 || lng < 77.0 || lng > 78.5) {
+        *http_status_out = 400;
+        *out = api_json_error("invalid_argument", "Choose a point in Bengaluru.");
+        return STATUS_OK;
+    }
+
+    (void)env_load_default();
+    const char *key = getenv("TOMTOM_API_KEY");
+    if (!key || key[0] == '\0') {
+        *http_status_out = 503;
+        *out = api_json_error("unavailable", "Set TOMTOM_API_KEY on the backend server and restart it.");
+        return STATUS_OK;
+    }
+
+    char url[512];
+    if (tomtom_build_url(url, sizeof(url), key, lat, lng) != STATUS_OK) {
+        *http_status_out = 500;
+        *out = api_json_error("internal", "Could not build TomTom request URL.");
+        return STATUS_OK;
+    }
+
+    CURL *curl = curl_easy_init();
+    if (!curl) {
+        *http_status_out = 502;
+        *out = api_json_error("upstream_error", "Could not initialize HTTP client.");
+        return STATUS_OK;
+    }
+
+    CurlMemBuf mb = { NULL, 0U };
+    curl_easy_setopt(curl, CURLOPT_URL, url);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_mem_write);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &mb);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 6500L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 4000L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+
+    CURLcode rc = curl_easy_perform(curl);
+    long upstream_status = 0L;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &upstream_status);
+    curl_easy_cleanup(curl);
+
+    if (rc != CURLE_OK || !mb.data || upstream_status < 200L || upstream_status >= 300L) {
+        free(mb.data);
+        *http_status_out = 502;
+        *out = api_json_error("upstream_error", "Could not reach TomTom for this road.");
+        return STATUS_OK;
+    }
+
+    TomTomFlow flow;
+    memset(&flow, 0, sizeof(flow));
+    Status pst = tomtom_parse_flow_json(mb.data, &flow);
+    free(mb.data);
+    if (pst != STATUS_OK || !isfinite(flow.current_speed) || flow.current_speed < 0.0) {
+        *http_status_out = 502;
+        *out = api_json_error("upstream_error", "No traffic speed available here.");
+        return STATUS_OK;
+    }
+
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return STATUS_ERR_NOMEM;
+    cJSON_AddNumberToObject(root, "speed", sanitize_double(flow.current_speed));
+    cJSON_AddBoolToObject(root, "closed", flow.road_closure ? 1 : 0);
+    *http_status_out = 200;
     return print_and_free(root, out);
 }

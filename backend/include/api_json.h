@@ -35,6 +35,7 @@ Status api_json_geometry(const AppCtx *ctx, char **out);
 Status api_json_state(AppCtx *ctx, char **out);
 Status api_json_bus(const AppCtx *ctx, int bus_id, char **out);
 Status api_json_bus_timeline(const AppCtx *ctx, int bus_id, char **out);
+Status api_json_traffic_flow(const char *point, int *http_status_out, char **out);
 Status api_json_schedule(const AppCtx *ctx, int has_from, int from_min,
                          int has_to, int to_min, int has_route, int route_id, char **out);
 Status api_json_tree(const AppCtx *ctx, char **out);

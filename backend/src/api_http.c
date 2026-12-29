@@ -253,6 +253,29 @@ static int api_request_handler(struct mg_connection *conn, void *cbdata) {
         return 200;
     }
 
+    if (strcmp(uri, "/api/traffic/flow") == 0) {
+        if (!is_get) {
+            return send_error_response(conn, 405, origin, "GET, OPTIONS",
+                                       "method_not_allowed", "GET required");
+        }
+        char point_buf[64];
+        int p = query_param_get(ri->query_string, "point", point_buf, sizeof(point_buf));
+        if (p != 1) {
+            return send_error_response(conn, 400, origin, NULL,
+                                       "invalid_argument", "Choose a point in Bengaluru.");
+        }
+        int status_code = 500;
+        char *body = NULL;
+        Status st = api_json_traffic_flow(point_buf, &status_code, &body);
+        if (st != STATUS_OK || !body) {
+            free(body);
+            return send_error_response(conn, 500, origin, NULL, "internal", "traffic lookup failed");
+        }
+        send_json_response(conn, status_code, origin, NULL, body);
+        free(body);
+        return status_code;
+    }
+
     if (strcmp(uri, "/api/scenario") == 0) {
         if (!is_post) {
             return send_error_response(conn, 405, origin, "POST, OPTIONS",

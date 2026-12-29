@@ -106,9 +106,9 @@ function useTraffic(pointsKey: string) {
       await Promise.all(
         pointsKey.split('|').map(async (point) => {
           try {
-            const response = await fetch('/local/traffic-flow?point=' + point, { cache: 'no-store', signal: controller.signal });
+            const response = await fetch('/api/traffic/flow?point=' + point, { cache: 'no-store', signal: controller.signal });
             const data = await response.json();
-            if (!response.ok) throw Error(data.error || 'Traffic lookup failed.');
+            if (!response.ok) throw Error(data.error?.message || data.error || 'Traffic lookup failed.');
             if (!Number.isFinite(data.speed) || data.speed < 0) throw Error('No usable traffic reading.');
             speeds.set(point, data.closed ? 0 : data.speed);
           } catch (e) {
