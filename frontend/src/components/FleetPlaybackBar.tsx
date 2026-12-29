@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { postJson } from '../api/client';
+import { ApiError, postJson } from '../api/client';
 import type { SimControlResponse } from '../api/types';
 import { ClockDisplay } from './ClockDisplay';
 import { useAppState } from '../state/AppState';
@@ -17,19 +17,28 @@ export function FleetPlaybackBar({
 }) {
   const { state, config, routes, connectionStatus, pollStateNow, refreshDashboardNow } = useAppState();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const disabled = busy || connectionStatus === 'disconnected';
   const clockMin = state?.clock_min ?? config?.start_min ?? 360;
   const speed = state?.speed ?? 60;
   const routeList = routes?.routes ?? [];
+  const isFinished = Boolean(state?.finished);
 
   const sendControl = async (payload: { action: 'start' | 'pause' | 'reset' | 'speed'; speed?: number }) => {
     setBusy(true);
+    setError(null);
     try {
       await postJson<SimControlResponse>('/api/sim/control', payload);
       await Promise.all([pollStateNow(), refreshDashboardNow()]);
-    } catch {
-      /* Offline banner handles connectivity errors. */
+    } catch (err: unknown) {
+      setError(
+        err instanceof ApiError
+          ? `${err.code}: ${err.message}`
+          : err instanceof Error
+            ? err.message
+            : 'Playback control failed.',
+      );
     } finally {
       setBusy(false);
     }
@@ -41,7 +50,7 @@ export function FleetPlaybackBar({
         <button
           type="button"
           className="lr-btn lr-btn--primary"
-          disabled={disabled || Boolean(state?.running)}
+          disabled={disabled || Boolean(state?.running) || isFinished}
           onClick={() => void sendControl({ action: 'start' })}
         >
           Start
@@ -80,7 +89,7 @@ export function FleetPlaybackBar({
         <span className="lr-clock-pill" aria-label="Simulated time">
           <ClockDisplay clockMin={clockMin} />
           <small style={{ marginLeft: '0.3rem', color: '#64748b' }}>
-            {state?.running ? 'running' : 'paused'}
+            {isFinished ? 'finished' : state?.running ? 'running' : 'paused'}
           </small>
         </span>
       </div>
@@ -106,6 +115,12 @@ export function FleetPlaybackBar({
           </button>
         ))}
       </div>
+
+      {error && (
+        <p className="lr-error-line" role="alert" style={{ width: '100%', margin: '0.25rem 0 0' }}>
+          {error}
+        </p>
+      )}
     </div>
   );
 }
