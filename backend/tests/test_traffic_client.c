@@ -418,6 +418,20 @@ static void test_env_loader(void) {
         chdir("..");
         remove("subdir");
         remove(".env");
+
+        /* Test fallback to backend/.env from project root */
+        mkdir("backend", 0755);
+        FILE *fenv_backend = fopen("backend/.env", "w");
+        fprintf(fenv_backend, "BACKEND_ENV_VAR=backend_found\n");
+        fclose(fenv_backend);
+
+        unsetenv("BACKEND_ENV_VAR");
+        Status std_backend = env_load_default();
+        ASSERT_EQ(std_backend, STATUS_OK);
+        ASSERT_NOT_NULL(getenv("BACKEND_ENV_VAR"));
+
+        remove("backend/.env");
+        rmdir("backend");
         chdir(orig_dir);
     }
 }

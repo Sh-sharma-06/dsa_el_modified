@@ -11,12 +11,35 @@ export interface PassengerCsvRow {
   period: DemandPeriod | null;
   synthetic: number | null;
   delta: number | null;
+  unmatchedStop: boolean;
+}
+
+export interface AggregatedCsvRow {
+  stop: string;
+  direction: string;
+  period: DemandPeriod | null;
+  observed: number;
+  synthetic: number | null;
+  delta: number | null;
+  rowCount: number;
+  unmatchedStop: boolean;
 }
 
 export interface PassengerCsvResult {
   rows: PassengerCsvRow[];
+  aggregated: AggregatedCsvRow[];
+  unmatchedStops: string[];
   errors: string[];
 }
+
+export const SAMPLE_PASSENGER_CSV = [
+  'stop,direction,time,boardings',
+  'KR Market,inbound,07:30,22',
+  'KR Market,inbound,08:15,33',
+  'Majestic,outbound,morning,70',
+  'KR Market,inbound,13:00,18',
+  'KR Market,outbound,evening,45',
+].join('\n');
 
 const REQUIRED_COLUMNS = ['stop', 'direction', 'time', 'boardings'] as const;
 
@@ -67,8 +90,8 @@ function isValidTimeOrPeriod(value: string): boolean {
 
 /**
  * Parses and validates observed passenger-count CSV text against required columns:
- * stop, direction, time, boardings. Compares observed counts against the provided
- * read-only synthetic demand table without mutating it.
+ * stop, direction, time, boardings. Sums rows with the same (stop, direction, period)
+ * before comparing against the provided read-only synthetic demand table.
  */
 export function parsePassengerCsv(
   text: string,
@@ -83,7 +106,12 @@ export function parsePassengerCsv(
   }
 
   if (nonEmpty.length === 0) {
-    return { rows: [], errors: ['CSV file is empty. Expected header: stop,direction,time,boardings.'] };
+    return {
+      rows: [],
+      aggregated: [],
+      unmatchedStops: [],
+      errors: ['CSV file is empty. Expected header: stop,direction,time,boardings.'],
+    };
   }
 
   const headerFields = splitCsvLine(nonEmpty[0].content).map((h) => h.toLowerCase());
@@ -91,6 +119,8 @@ export function parsePassengerCsv(
   if (missing.length > 0) {
     return {
       rows: [],
+      aggregated: [],
+      unmatchedStops: [],
       errors: [`Missing required column(s): ${missing.join(', ')}. Expected: stop,direction,time,boardings.`],
     };
   }
@@ -100,8 +130,16 @@ export function parsePassengerCsv(
   const idxTime = headerFields.indexOf('time');
   const idxBoardings = headerFields.indexOf('boardings');
 
+  const knownStops = new Set<string>([
+    ...Object.keys(syntheticDemand.morning ?? {}),
+    ...Object.keys(syntheticDemand.offpeak ?? {}),
+    ...Object.keys(syntheticDemand.evening ?? {}),
+  ]);
+
   const rows: PassengerCsvRow[] = [];
   const errors: string[] = [];
+  const unmatchedSet = new Set<string>();
+  const aggMap = new Map<string, AggregatedCsvRow>();
 
   for (let i = 1; i < nonEmpty.length; i++) {
     const { lineNo, content } = nonEmpty[i];
@@ -137,6 +175,8 @@ export function parsePassengerCsv(
     const hasSynthetic = Boolean(periodMap && Object.prototype.hasOwnProperty.call(periodMap, stop));
     const synthetic = hasSynthetic ? periodMap![stop] : null;
     const delta = synthetic !== null ? boardings - synthetic : null;
+    const unmatchedStop = !knownStops.has(stop);
+    if (unmatchedStop) unmatchedSet.add(stop);
 
     rows.push({
       line: lineNo,
@@ -147,8 +187,35 @@ export function parsePassengerCsv(
       period,
       synthetic,
       delta,
+      unmatchedStop,
     });
+
+    const aggKey = `${stop}|${direction.toLowerCase()}|${period ?? 'none'}`;
+    const existing = aggMap.get(aggKey);
+    if (existing) {
+      existing.observed += boardings;
+      existing.rowCount += 1;
+      if (existing.synthetic !== null) {
+        existing.delta = existing.observed - existing.synthetic;
+      }
+    } else {
+      aggMap.set(aggKey, {
+        stop,
+        direction,
+        period,
+        observed: boardings,
+        synthetic,
+        delta: synthetic !== null ? boardings - synthetic : null,
+        rowCount: 1,
+        unmatchedStop,
+      });
+    }
   }
 
-  return { rows, errors };
+  return {
+    rows,
+    aggregated: [...aggMap.values()],
+    unmatchedStops: [...unmatchedSet].sort(),
+    errors,
+  };
 }

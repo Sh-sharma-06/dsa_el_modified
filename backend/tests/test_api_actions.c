@@ -507,6 +507,34 @@ static void test_actions_eval_and_hardening(void) {
   TEST_END("test_actions_eval_and_hardening");
 }
 
+static void test_actions_replay_compare(void) {
+  TEST_START("test_actions_replay_compare");
+  AppCtx *ctx = create_fixture_app(4);
+  ASSERT_NOT_NULL(ctx);
+
+  char *out = NULL;
+  Status st = api_json_replay_compare(ctx, "{\"route\":0,\"duration_min\":60}", &out);
+  ASSERT_EQ(st, STATUS_OK);
+  ASSERT_NOT_NULL(out);
+  ASSERT_TRUE(strstr(out, "\"baseline\"") != NULL);
+  ASSERT_TRUE(strstr(out, "\"with_spare\"") != NULL);
+  ASSERT_TRUE(strstr(out, "\"has_surge\":false") != NULL);
+  free(out);
+  out = NULL;
+
+  /* Replay with explicit demo surge applied to both copies. */
+  st = api_json_replay_compare(ctx, "{\"route\":0,\"duration_min\":60,\"stop\":0,\"count\":450}", &out);
+  ASSERT_EQ(st, STATUS_OK);
+  ASSERT_NOT_NULL(out);
+  ASSERT_TRUE(strstr(out, "\"has_surge\":true") != NULL);
+  ASSERT_TRUE(strstr(out, "\"surge_count\":450") != NULL);
+  free(out);
+  out = NULL;
+
+  app_destroy(ctx);
+  TEST_END("test_actions_replay_compare");
+}
+
 int main(void) {
   printf("========================================\n");
   printf("Running API Action & Control Unit Tests\n");
@@ -517,6 +545,7 @@ int main(void) {
   RUN_TEST(test_actions_inject_and_route_optimize);
   RUN_TEST(test_actions_reset_and_seek);
   RUN_TEST(test_actions_eval_and_hardening);
+  RUN_TEST(test_actions_replay_compare);
 
   return test_summary();
 }

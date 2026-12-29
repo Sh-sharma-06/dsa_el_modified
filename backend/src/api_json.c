@@ -2374,6 +2374,27 @@ Status api_json_replay_compare(AppCtx *ctx, const char *body, char **out) {
         has_duration = 1;
         duration_min = dur_item->valuedouble;
     }
+
+    int has_surge = 0;
+    size_t surge_stop = 0U;
+    int surge_count = 0;
+    cJSON *stop_item = cJSON_GetObjectItemCaseSensitive(input, "stop");
+    cJSON *count_item = cJSON_GetObjectItemCaseSensitive(input, "count");
+    if (stop_item || count_item) {
+        if (!stop_item || !count_item ||
+            !cJSON_IsNumber(stop_item) || !cJSON_IsNumber(count_item) ||
+            !isfinite(stop_item->valuedouble) || !isfinite(count_item->valuedouble) ||
+            floor(stop_item->valuedouble) != stop_item->valuedouble ||
+            floor(count_item->valuedouble) != count_item->valuedouble ||
+            stop_item->valuedouble < 0.0 ||
+            count_item->valuedouble < 1.0 || count_item->valuedouble > 1000.0) {
+            cJSON_Delete(input);
+            return STATUS_ERR_INVALID;
+        }
+        has_surge = 1;
+        surge_stop = (size_t)stop_item->valuedouble;
+        surge_count = (int)count_item->valuedouble;
+    }
     cJSON_Delete(input);
 
     uint64_t seed = 0;
@@ -2386,6 +2407,7 @@ Status api_json_replay_compare(AppCtx *ctx, const char *body, char **out) {
     memset(&spare_stats, 0, sizeof(spare_stats));
 
     Status st = app_replay_compare(ctx, route, has_duration, duration_min,
+                                   has_surge, surge_stop, surge_count,
                                    &seed, &target_route, &used_existing_reserve,
                                    &base_stats, &spare_stats, &horizon_min);
     if (st != STATUS_OK) return st;
@@ -2403,6 +2425,11 @@ Status api_json_replay_compare(AppCtx *ctx, const char *body, char **out) {
     cJSON_AddNumberToObject(root, "route", (double)target_route);
     cJSON_AddNumberToObject(root, "horizon_min", sanitize_double(horizon_min));
     cJSON_AddBoolToObject(root, "used_existing_reserve", used_existing_reserve);
+    cJSON_AddBoolToObject(root, "has_surge", has_surge);
+    if (has_surge) {
+        cJSON_AddNumberToObject(root, "surge_stop", (double)surge_stop);
+        cJSON_AddNumberToObject(root, "surge_count", (double)surge_count);
+    }
     cJSON_AddItemToObject(root, "baseline", base_obj);
     cJSON_AddItemToObject(root, "with_spare", spare_obj);
     return print_and_free(root, out);

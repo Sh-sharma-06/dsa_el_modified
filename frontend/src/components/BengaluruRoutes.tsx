@@ -2,6 +2,7 @@ import peakCrowds from '../peakCrowds.json';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMapEvents, useMap } from 'react-leaflet';
 import type { LatLngTuple } from 'leaflet';
+import { BACKEND_START_COMMAND, isBackendOfflineError, parseJsonSafe } from '../api/client';
 import {
   busesNeeded,
   countRoutePassengers,
@@ -107,12 +108,21 @@ function useTraffic(pointsKey: string) {
         pointsKey.split('|').map(async (point) => {
           try {
             const response = await fetch('/api/traffic/flow?point=' + point, { cache: 'no-store', signal: controller.signal });
-            const data = await response.json();
-            if (!response.ok) throw Error(data.error?.message || data.error || 'Traffic lookup failed.');
-            if (!Number.isFinite(data.speed) || data.speed < 0) throw Error('No usable traffic reading.');
+            const data = (await parseJsonSafe(response)) as { speed?: number; closed?: boolean; error?: { message?: string } | string };
+            if (!response.ok) {
+              const msg = typeof data.error === 'string' ? data.error : data.error?.message;
+              throw Error(msg || 'Traffic lookup failed.');
+            }
+            if (typeof data.speed !== 'number' || !Number.isFinite(data.speed) || data.speed < 0) {
+              throw Error('No usable traffic reading.');
+            }
             speeds.set(point, data.closed ? 0 : data.speed);
           } catch (e) {
-            error = e instanceof Error ? e.message : 'Traffic unavailable.';
+            error = isBackendOfflineError(e)
+              ? `Backend is not running. Start it with: ${BACKEND_START_COMMAND}`
+              : e instanceof Error
+                ? e.message
+                : 'Traffic unavailable.';
           }
         }),
       );
@@ -144,6 +154,8 @@ export default function BengaluruRoutes() {
   const [alternative, setAlternative] = useState<Service | null>(null);
   const [mode, setMode] = useState('manual');
   const [period, setPeriod] = useState('morning');
+  const [showLabels, setShowLabels] = useState(true);
+  const [showOriginalPath, setShowOriginalPath] = useState(true);
 
   function reset() {
     setBlocks([]);
@@ -287,16 +299,22 @@ export default function BengaluruRoutes() {
   const usingBackend = backendResult?.key === backendKey;
   const best = usingBackend ? backendResult.best : localBest;
   const ranked = usingBackend ? backendResult.ranked : localRanked;
+  const originalResult = useMemo(
+    () => (options.length ? searchServiceGraph(options, crowd, [], effectiveSpeeds) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [options, crowd, backendKey],
+  );
   const result = ranked.find((entry) => entry.route === alternative) ?? best ?? undefined;
   const selected = result?.route;
   const usedFallbackSpeed = selected ? fallbackPoints.has(samplePoint(selected)) : false;
   const stops = [...new Set(options.flatMap((r) => r.stops.slice(0, -1)))].filter((s) => s !== to).sort();
   const missed = stops.filter((name) => (crowd[name] || 0) > 0 && !selected?.stops.includes(name));
+  const originalMissed = stops.filter((name) => (crowd[name] || 0) > 0 && !originalResult?.route.stops.includes(name));
   const missedTotal = missed.reduce((sum, name) => sum + (crowd[name] || 0), 0);
   const totalCrowd = stops.reduce((sum, name) => sum + (crowd[name] || 0), 0);
   const pickup = stops.includes(stop) ? stop : from;
   const frame = options[0];
-  const reference = selected ?? frame;
+  const reference = selected ?? originalResult?.route ?? frame;
   const anchors = (() => {
     if (!reference) return [];
     let first = 0;
@@ -350,13 +368,13 @@ export default function BengaluruRoutes() {
     return [{ start: start.index, end: end.index, label: start.name + ' → ' + end.name, km }];
   });
 
-  function blockAt(point: LatLngTuple, label: string, km: number) {
+  function blockAt(point: LatLngTuple, label: string, km: number, segmentPath?: LatLngTuple[]) {
     if (blocks.length >= 4) return;
     if (blocks.some((block) => dist(block.point, point) <= 0.025)) {
       setError('There is already a closure at this point.');
       return;
     }
-    setBlocks([...blocks, { point, label, km }]);
+    setBlocks([...blocks, { point, label, km, segmentPath }]);
     setError('');
     setChoosing(false);
   }
@@ -507,7 +525,8 @@ export default function BengaluruRoutes() {
                     k = Math.floor((s.start + s.end - 1) / 2);
                   const a = reference.path[k],
                     b = reference.path[k + 1];
-                  blockAt([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], s.label, s.km);
+                  const segPath = reference.path.slice(s.start, s.end + 1);
+                  blockAt([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], s.label, s.km, segPath);
                 }}
               >
                 <option value="">Choose a section of the route</option>
@@ -567,12 +586,47 @@ export default function BengaluruRoutes() {
           </section>
         </aside>
 
-        {/* Center column: unchanged Leaflet map */}
+        {/* Center column: Leaflet map with label & original-path toggles and legend */}
         <section className="lr-col-map" aria-label="Route map">
+          <div className="lr-map-toolbar">
+            <label className="lr-toggle">
+              <input
+                type="checkbox"
+                checked={showLabels}
+                onChange={(e) => setShowLabels(e.target.checked)}
+              />
+              Show passenger labels
+            </label>
+            {blocks.length > 0 && (
+              <label className="lr-toggle">
+                <input
+                  type="checkbox"
+                  checked={showOriginalPath}
+                  onChange={(e) => setShowOriginalPath(e.target.checked)}
+                />
+                Show original path
+              </label>
+            )}
+            <div className="lr-map-legend" aria-label="Map legend">
+              {blocks.length > 0 && showOriginalPath && (
+                <span className="lr-legend-item">
+                  <i className="lr-swatch-line lr-swatch-line--orange" /> Original
+                </span>
+              )}
+              <span className="lr-legend-item">
+                <i className="lr-swatch-line lr-swatch-line--blue" /> {blocks.length > 0 ? 'New path' : 'Route'}
+              </span>
+              {blocks.length > 0 && (
+                <span className="lr-legend-item">
+                  <i className="lr-swatch-line lr-swatch-line--red" /> Blocked road
+                </span>
+              )}
+            </div>
+          </div>
           <div className="lr-map-frame">
             <MapContainer center={[12.97, 77.59]} zoom={12} style={{ height: '100%', width: '100%' }}>
               <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="© OpenStreetMap contributors" />
-              {frame && <Frame path={selected?.path ?? frame.path} />}
+              {frame && <Frame path={selected?.path ?? originalResult?.route.path ?? frame.path} />}
               <MapClick
                 onPick={(p) => {
                   if (choosing && reference) {
@@ -599,17 +653,36 @@ export default function BengaluruRoutes() {
                       dy = by - ay,
                       t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
                     const section = sections.find((s) => s.start < nearest && nearest <= s.end);
+                    const segPath = section ? reference.path.slice(section.start, section.end + 1) : [a, b];
                     blockAt(
                       [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])],
                       section?.label ?? 'Mapped segment on ' + reference.service,
                       section?.km ?? dist(a, b),
+                      segPath,
                     );
                   }
                 }}
               />
+              {/* Draw order: 1. Original (dashed orange), 2. New optimised (solid blue), 3. Blocked road (thick red on top) */}
+              {blocks.length > 0 && showOriginalPath && originalResult && (
+                <Polyline
+                  positions={originalResult.route.path}
+                  pathOptions={{ color: '#ea580c', weight: 5, dashArray: '10 8', opacity: 0.9 }}
+                />
+              )}
+              {selected && <Polyline positions={selected.path} pathOptions={{ color: '#095db3', weight: 6 }} />}
+              {blocks.map((b) =>
+                b.segmentPath && b.segmentPath.length >= 2 ? (
+                  <Polyline
+                    key={'seg-' + b.point.join(',')}
+                    positions={b.segmentPath}
+                    pathOptions={{ color: '#dc2626', weight: 8, opacity: 0.95 }}
+                  />
+                ) : null,
+              )}
               {displayed.map((s) => (
                 <CircleMarker key={s.name} center={s.position} radius={5} pathOptions={{ color: '#933c00', fillOpacity: 1 }}>
-                  <Tooltip permanent direction="bottom">
+                  <Tooltip key={showLabels ? 'perm' : 'hover'} permanent={showLabels} direction="bottom">
                     <strong>{s.name}</strong>
                     <br />
                     {crowd[s.name] || 0} waiting{mode === 'scenario' ? ' (scenario)' : ''}
@@ -617,19 +690,18 @@ export default function BengaluruRoutes() {
                 </CircleMarker>
               ))}
               {blocks.map((b) => (
-                <CircleMarker key={b.point.join(',')} center={b.point} radius={7} pathOptions={{ color: 'red', fillOpacity: 1 }}>
-                  <Tooltip>
-                    {b.label} · {b.km.toFixed(2)} km
+                <CircleMarker key={b.point.join(',')} center={b.point} radius={7} pathOptions={{ color: '#dc2626', fillColor: '#dc2626', fillOpacity: 1 }}>
+                  <Tooltip permanent direction="top">
+                    <strong>Road blocked</strong>: {b.label} · {b.km.toFixed(2)} km
                   </Tooltip>
                 </CircleMarker>
               ))}
-              {selected && <Polyline positions={selected.path} pathOptions={{ color: '#095db3', weight: 6 }} />}
               {frame && (
                 <>
-                  <CircleMarker center={(selected ?? frame).path[0]} radius={7} pathOptions={{ color: '#075c39', fillOpacity: 1 }}>
+                  <CircleMarker center={(selected ?? originalResult?.route ?? frame).path[0]} radius={7} pathOptions={{ color: '#075c39', fillOpacity: 1 }}>
                     <Tooltip permanent>Start</Tooltip>
                   </CircleMarker>
-                  <CircleMarker center={last((selected ?? frame).path)} radius={7} pathOptions={{ color: '#94391c', fillOpacity: 1 }}>
+                  <CircleMarker center={last((selected ?? originalResult?.route ?? frame).path)} radius={7} pathOptions={{ color: '#94391c', fillOpacity: 1 }}>
                     <Tooltip permanent>Destination</Tooltip>
                   </CircleMarker>
                 </>
@@ -682,6 +754,61 @@ export default function BengaluruRoutes() {
                     : `Estimated from TomTom midpoint speed of ${effectiveSpeeds.get(samplePoint(selected))} km/h. Each bus starts empty with 60 seats heading to ${to}.`}
                 </p>
               </section>
+
+              {blocks.length > 0 && originalResult && (
+                <section className="lr-card" data-testid="closure-comparison">
+                  <h2 className="lr-card-title">Before vs after closure</h2>
+                  <p className="lr-help" style={{ marginTop: 0 }}>
+                    {selected.service !== originalResult.route.service
+                      ? `Road ${blocks[0].label} is blocked, so service ${selected.service} replaces service ${originalResult.route.service}.`
+                      : `Road ${blocks[0].label} is blocked, and ${selected.service} already avoids it.`}
+                  </p>
+                  <div className="lr-table-wrap">
+                    <table className="lr-table">
+                      <thead>
+                        <tr>
+                          <th>Metric</th>
+                          <th>Original</th>
+                          <th>New</th>
+                          <th>Diff</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <th scope="row">Service</th>
+                          <td>{originalResult.route.service}</td>
+                          <td>{selected.service}</td>
+                          <td>{selected.service === originalResult.route.service ? 'same' : 'changed'}</td>
+                        </tr>
+                        <tr>
+                          <th scope="row">People</th>
+                          <td>{originalResult.people}</td>
+                          <td>{result.people}</td>
+                          <td>{(result.people - originalResult.people > 0 ? '+' : '') + (result.people - originalResult.people)}</td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Stops missed</th>
+                          <td>{originalMissed.length}</td>
+                          <td>{missed.length}</td>
+                          <td>{(missed.length - originalMissed.length > 0 ? '+' : '') + (missed.length - originalMissed.length)}</td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Distance (km)</th>
+                          <td>{originalResult.route.km.toFixed(2)}</td>
+                          <td>{selected.km.toFixed(2)}</td>
+                          <td>{((selected.km - originalResult.route.km) > 0 ? '+' : '') + (selected.km - originalResult.route.km).toFixed(2)}</td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Est. minutes</th>
+                          <td>{originalResult.g.toFixed(1)}</td>
+                          <td>{result.g.toFixed(1)}</td>
+                          <td>{((result.g - originalResult.g) > 0 ? '+' : '') + (result.g - originalResult.g).toFixed(1)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
 
               {ranked.length > 0 && (
                 <section className="lr-card">
@@ -774,12 +901,35 @@ export default function BengaluruRoutes() {
           ) : (
             <section className="lr-hero lr-hero--neutral" role="status">
               <div className="lr-hero-eyebrow">{!traffic ? 'Checking traffic' : 'No eligible service'}</div>
-              <h2>{!traffic ? 'Waiting for TomTom reading…' : 'No direct service available'}</h2>
+              <h2>
+                {!traffic
+                  ? 'Waiting for TomTom reading…'
+                  : blocks.length > 0
+                    ? 'No other direct service avoids this road'
+                    : 'No direct service available'}
+              </h2>
               <p>
                 {!traffic
                   ? 'Fetching midpoint traffic speeds for the published direct services between these terminals.'
-                  : 'No direct service has confirmed moving traffic and a path clear of the selected closures. Try removing a closure or changing terminals.'}
+                  : blocks.length > 0
+                    ? 'All published direct services pass through the blocked road section. The original path (dashed orange) and blocked road (red) remain visible on the map.'
+                    : 'No direct service has confirmed moving traffic and a path clear of the selected closures.'}
               </p>
+              {blocks.length > 0 && (
+                <div className="lr-btn-row" style={{ marginTop: '0.6rem' }}>
+                  <button
+                    type="button"
+                    className="lr-btn lr-btn--primary"
+                    onClick={() => {
+                      setBlocks([]);
+                      setError('');
+                      setChoosing(false);
+                    }}
+                  >
+                    Remove closure
+                  </button>
+                </div>
+              )}
             </section>
           )}
         </aside>

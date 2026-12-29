@@ -141,7 +141,12 @@ export function SpareBusRecommendation() {
     : 0;
   const needsExtraBus = winners.length > 0;
 
+  const totalWaiting = candidates.reduce((sum, row) => sum + row.waiting, 0);
+  const totalSeats = candidates.reduce((sum, row) => sum + row.seats, 0);
+  const totalEtaSeats = etaRows.reduce((sum, row) => sum + row.nearbySeats, 0);
+
   return <section className="lr-card" aria-label="Spare bus recommendation">
+    <h2 className="lr-card-title">Do we need an extra bus?</h2>
     {!state || !routes ? (
       <div className="lr-hero lr-hero--neutral" role="status">
         <div className="lr-hero-eyebrow">Spare bus check</div>
@@ -150,13 +155,47 @@ export function SpareBusRecommendation() {
       </div>
     ) : <>
       <div className={`lr-hero ${needsExtraBus ? 'lr-hero--blue' : 'lr-hero--green'}`} style={{ marginBottom: '0.75rem' }}>
-        <div className="lr-hero-eyebrow">{needsExtraBus ? 'Send one extra bus' : 'Not yet'}</div>
-        <h2>{needsExtraBus ? winners.map(row => row.route.name).join(' / ') : 'Not yet — current buses cover queues'}</h2>
+        <div className="lr-hero-eyebrow">{needsExtraBus ? 'Yes — extra bus needed' : 'No extra bus needed'}</div>
+        <h2>
+          {needsExtraBus
+            ? `Yes — send 1 extra bus to ${winners.map((row) => row.route.name).join(' / ')}`
+            : `No extra bus needed: ${totalWaiting} waiting, ${totalSeats} free seats`}
+        </h2>
         <p>{needsExtraBus ? winners.map(row=>row.route.name).join(' / ')+' could pick up '+winners[0].gain+' extra passengers with one '+capacity+'-seat bus.' : 'Current free seats cover the reported queues.'}</p>
-        <p>{spare ? 'Available reserve: Bus '+spare.id+'.' : 'No reserve bus available. This estimate assumes one spare bus.'}
-        {leaders.length>1 && (Number.isFinite(fastest) ? ' Fastest traffic-adjusted trip to a waiting stop: '+(fastest/60).toFixed(1)+' min.' : ' Pickup gains are tied; a traffic-time comparison is unavailable or pending.')}</p>
+        <p style={{ fontSize: '0.78rem', opacity: 0.92 }}>
+          Arrival-time check: {etaReady ? `only ${totalEtaSeats} free seats arrive within ${windowMin} minutes` : 'checking arrival times…'}.
+          {' '}{spare ? 'Available reserve: Bus '+spare.id+'.' : 'No reserve bus available. This estimate assumes one spare bus.'}
+          {leaders.length>1 && (Number.isFinite(fastest) ? ' Fastest traffic-adjusted trip to a waiting stop: '+(fastest/60).toFixed(1)+' min.' : ' Pickup gains are tied; a traffic-time comparison is unavailable or pending.')}
+        </p>
       </div>
-      <div className="spare-eta-controls" style={{ marginBottom: '0.55rem' }}>
+
+      {/* Visual per-route bar: waiting vs free seats, shortfall in red */}
+      <div className="lr-bars" style={{ marginBottom: '0.6rem' }}>
+        {candidates.map((row) => {
+          const scale = Math.max(1, row.waiting, row.seats);
+          const shortfall = Math.max(0, row.waiting - row.seats);
+          const waitPct = Math.round((row.waiting / scale) * 100);
+          const seatPct = Math.round((row.seats / scale) * 100);
+          const shortPct = Math.round((shortfall / scale) * 100);
+          return (
+            <div key={row.route.id} className="lr-bar-row">
+              <div className="lr-bar-head">
+                <strong>{row.route.name}</strong>
+                <span>
+                  {row.waiting} wait · {row.seats} seats
+                  {shortfall > 0 && <span style={{ color: '#dc2626', fontWeight: 700 }}> (−{shortfall} short)</span>}
+                </span>
+              </div>
+              <div className="lr-bar-track" style={{ display: 'flex' }}>
+                <div className="lr-bar-fill lr-bar-fill--best" style={{ width: `${Math.min(waitPct, seatPct)}%` }} />
+                {shortfall > 0 && <div className="lr-bar-fill lr-bar-fill--red" style={{ width: `${shortPct}%` }} />}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="spare-eta-controls" style={{ marginBottom: '0.45rem' }}>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
           <input
             type="checkbox"
@@ -171,13 +210,14 @@ export function SpareBusRecommendation() {
           No routes currently exceed the {MAX_WAIT_THRESHOLD_MIN}-minute wait threshold (simulated metrics).
         </p>
       )}
-      <div className="lr-table-wrap">
-        <table className="data-table"><thead><tr>{['Route','Waiting','Free seats on running buses','Extra pickups'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-        <tbody>{candidates.map(({route,waiting,seats,gain})=><tr key={route.id}><th scope="row">{route.name}</th><td>{waiting}</td><td>{seats}</td><td>{gain}</td></tr>)}</tbody></table>
-      </div>
+
       <details className="lr-details" open>
-        <summary>Route spare-seat status (fewest seats to spare highlighted)</summary>
+        <summary>Show details</summary>
         <div className="lr-table-wrap" style={{ marginTop: '0.4rem' }}>
+          <table className="data-table"><thead><tr>{['Route','Waiting','Free seats on running buses','Extra pickups'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+          <tbody>{candidates.map(({route,waiting,seats,gain})=><tr key={route.id}><th scope="row">{route.name}</th><td>{waiting}</td><td>{seats}</td><td>{gain}</td></tr>)}</tbody></table>
+        </div>
+        <div className="lr-table-wrap" style={{ marginTop: '0.5rem' }}>
           <table className="lr-table" aria-label="Route spare-seat status">
             <thead>
               <tr>

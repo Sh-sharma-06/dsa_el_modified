@@ -7,6 +7,7 @@
 #include <string.h>
 #include <math.h>
 #include <ctype.h>
+#include <unistd.h>
 
 /* cJSON may be in different locations */
 #ifdef __has_include
@@ -122,10 +123,34 @@ Status env_load_file(const char *path) {
 Status env_load_default(void) {
     Status st = env_load_file(".env");
     if (st == STATUS_OK) return STATUS_OK;
+    st = env_load_file("backend/.env");
+    if (st == STATUS_OK) return STATUS_OK;
     st = env_load_file("../.env");
     if (st == STATUS_OK) return STATUS_OK;
     st = env_load_file("../../.env");
     if (st == STATUS_OK) return STATUS_OK;
+
+    /* Resolve .env relative to the executable (e.g. backend/build/transport_server -> backend/.env). */
+    char exe_path[1024];
+    ssize_t n = readlink("/proc/self/exe", exe_path, sizeof(exe_path) - 1U);
+    if (n > 0) {
+        exe_path[n] = '\0';
+        char *slash = strrchr(exe_path, '/');
+        if (slash) {
+            *slash = '\0';
+            char candidate[1088];
+            int w = snprintf(candidate, sizeof(candidate), "%s/.env", exe_path);
+            if (w > 0 && (size_t)w < sizeof(candidate)) {
+                st = env_load_file(candidate);
+                if (st == STATUS_OK) return STATUS_OK;
+            }
+            w = snprintf(candidate, sizeof(candidate), "%s/../.env", exe_path);
+            if (w > 0 && (size_t)w < sizeof(candidate)) {
+                st = env_load_file(candidate);
+                if (st == STATUS_OK) return STATUS_OK;
+            }
+        }
+    }
     return STATUS_ERR_NOT_FOUND;
 }
 

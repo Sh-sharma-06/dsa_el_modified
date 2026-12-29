@@ -1020,6 +1020,7 @@ const char *app_cors_origin(const AppCtx *ctx) {
 }
 
 Status app_replay_compare(const AppCtx *ctx, int to_route, int has_duration_min, double duration_min,
+                          int has_surge, size_t surge_stop, int surge_count,
                           uint64_t *seed_out, int *target_route_out, int *used_spare_out,
                           SimStats *baseline_out, SimStats *with_spare_out, double *horizon_min_out) {
     if (!ctx || !baseline_out || !with_spare_out) return STATUS_ERR_NULL;
@@ -1081,6 +1082,24 @@ Status app_replay_compare(const AppCtx *ctx, int to_route, int has_duration_min,
 
     free(prop_weights);
 
+    if (has_surge && surge_count > 0) {
+        if (surge_stop >= ctx->n_stops) {
+            sim_destroy(sim_base);
+            sim_destroy(sim_spare);
+            return STATUS_ERR_INVALID;
+        }
+        double surge_time_s = base_cfg.start_min * 60.0;
+        st = sim_inject_arrivals(sim_base, surge_stop, surge_time_s, surge_count, 0);
+        if (st == STATUS_OK) {
+            st = sim_inject_arrivals(sim_spare, surge_stop, surge_time_s, surge_count, 0);
+        }
+        if (st != STATUS_OK) {
+            sim_destroy(sim_base);
+            sim_destroy(sim_spare);
+            return st;
+        }
+    }
+
     st = sim_dispatch_reserve(sim_spare, to_route);
     if (st != STATUS_OK) {
         sim_destroy(sim_base);
@@ -1088,10 +1107,11 @@ Status app_replay_compare(const AppCtx *ctx, int to_route, int has_duration_min,
         return st;
     }
 
-    double until_s = base_cfg.end_min * 60.0;
-    st = sim_run_until(sim_base, until_s);
+    /* sim_run_until expects MINUTES, not seconds. */
+    double until_min = base_cfg.end_min;
+    st = sim_run_until(sim_base, until_min);
     if (st == STATUS_OK) {
-        st = sim_run_until(sim_spare, until_s);
+        st = sim_run_until(sim_spare, until_min);
     }
     if (st == STATUS_OK) {
         st = sim_stats(sim_base, baseline_out);

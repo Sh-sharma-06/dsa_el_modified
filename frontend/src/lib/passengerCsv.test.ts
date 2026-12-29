@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { parsePassengerCsv, type SyntheticDemandTable } from './passengerCsv';
+import { parsePassengerCsv, SAMPLE_PASSENGER_CSV, type SyntheticDemandTable } from './passengerCsv';
 
 const SYNTHETIC: SyntheticDemandTable = {
-  morning: { 'KR Market': 40, 'Majestic': 85 },
+  morning: { 'KR Market': 40, Majestic: 85 },
   offpeak: { 'KR Market': 18 },
   evening: { 'KR Market': 52 },
 };
 
-describe('passengerCsv import & validation', () => {
-  it('parses valid rows and compares observed boardings against synthetic demand without mutating it', () => {
+describe('passengerCsv import, aggregation & validation', () => {
+  it('sums rows with the same stop, direction, and period before comparing', () => {
     const csv = [
       'stop,direction,time,boardings',
-      'KR Market,inbound,08:15,55',
+      'KR Market,inbound,07:30,22',
+      'KR Market,inbound,08:15,33',
       'Majestic,outbound,morning,70',
       'KR Market,inbound,13:00,18',
       'Unknown Stop,inbound,18:00,12',
@@ -19,40 +20,25 @@ describe('passengerCsv import & validation', () => {
 
     const result = parsePassengerCsv(csv, SYNTHETIC);
     expect(result.errors).toEqual([]);
-    expect(result.rows).toHaveLength(4);
+    expect(result.rows).toHaveLength(5);
+    expect(result.aggregated).toHaveLength(4);
 
-    expect(result.rows[0]).toMatchObject({
+    // 22 + 33 = 55 vs synthetic 40 (+15)
+    expect(result.aggregated[0]).toMatchObject({
       stop: 'KR Market',
+      direction: 'inbound',
       period: 'morning',
-      boardings: 55,
+      observed: 55,
       synthetic: 40,
       delta: 15,
+      rowCount: 2,
+      unmatchedStop: false,
     });
-    expect(result.rows[1]).toMatchObject({
-      stop: 'Majestic',
-      period: 'morning',
-      boardings: 70,
-      synthetic: 85,
-      delta: -15,
-    });
-    expect(result.rows[2]).toMatchObject({
-      stop: 'KR Market',
-      period: 'offpeak',
-      boardings: 18,
-      synthetic: 18,
-      delta: 0,
-    });
-    expect(result.rows[3]).toMatchObject({
-      stop: 'Unknown Stop',
-      period: 'evening',
-      boardings: 12,
-      synthetic: null,
-      delta: null,
-    });
+    expect(result.unmatchedStops).toEqual(['Unknown Stop']);
 
     // Synthetic demand table must remain unchanged.
     expect(SYNTHETIC.morning['KR Market']).toBe(40);
-    expect(SYNTHETIC.morning['Majestic']).toBe(85);
+    expect(SYNTHETIC.morning.Majestic).toBe(85);
   });
 
   it('rejects empty files and missing required columns with clear errors', () => {
@@ -81,5 +67,11 @@ describe('passengerCsv import & validation', () => {
     expect(result.errors[1]).toContain('Line 3');
     expect(result.errors[2]).toContain('Line 4');
     expect(result.errors[3]).toContain('Line 5');
+  });
+
+  it('provides a valid sample CSV', () => {
+    const sample = parsePassengerCsv(SAMPLE_PASSENGER_CSV, SYNTHETIC);
+    expect(sample.errors).toEqual([]);
+    expect(sample.aggregated.length).toBeGreaterThanOrEqual(3);
   });
 });

@@ -4,13 +4,23 @@ import type { InjectResponse, SimControlResponse } from '../api/types';
 import { useAppState } from '../state/AppState';
 import '../layoutRedesign.css';
 
-const DEMO_BURST_COUNT = 220;
+export const DEMO_BURST_COUNT = 450;
+
+export interface DemoSurgeInfo {
+  stop: number;
+  count: number;
+  stopName: string;
+}
 
 /**
- * Loads a fixed, clearly labeled demo scenario where a crowd surge exceeds
- * running bus free seats so dispatching a spare bus clearly matters.
+ * Loads a fixed, clearly labeled demo scenario (450 waiting passengers) where
+ * demand clearly exceeds free seats so the headline says an extra bus is needed.
  */
-export function DemoModeButton() {
+export function DemoModeButton({
+  onDemoLoaded,
+}: {
+  onDemoLoaded?: (surge: DemoSurgeInfo) => void;
+} = {}) {
   const { routes, stops, connectionStatus, pollStateNow, refreshDashboardNow } = useAppState();
   const [loading, setLoading] = useState(false);
   const [demoNote, setDemoNote] = useState<string | null>(null);
@@ -30,8 +40,9 @@ export function DemoModeButton() {
         count: DEMO_BURST_COUNT,
       });
       await Promise.all([pollStateNow(), refreshDashboardNow()]);
+      onDemoLoaded?.({ stop: targetStop, count: DEMO_BURST_COUNT, stopName });
       setDemoNote(
-        `Demo scenario loaded (simulated): reset baseline and injected ${DEMO_BURST_COUNT} waiting passengers at ${stopName} so a spare bus clearly helps.`,
+        `Demo surge loaded (simulated): reset baseline and added ${DEMO_BURST_COUNT} waiting passengers at ${stopName}.`,
       );
     } catch (err: unknown) {
       setError(
@@ -43,19 +54,26 @@ export function DemoModeButton() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }} data-testid="demo-mode">
-      <div className="lr-btn-row" style={{ marginTop: 0 }}>
+    <section className="lr-card" data-testid="demo-mode">
+      <h2 className="lr-card-title">Demo mode</h2>
+      <ol className="lr-demo-steps">
+        <li>Load surge</li>
+        <li>See the recommendation</li>
+        <li>Compare without and with</li>
+        <li>Press Start</li>
+      </ol>
+      <div className="lr-btn-row">
         <button
           type="button"
           className="lr-btn lr-btn--primary"
           disabled={loading || connectionStatus === 'disconnected'}
           onClick={() => void handleLoadDemo()}
         >
-          {loading ? 'Loading demo…' : 'Demo mode: load surge scenario'}
+          {loading ? 'Loading demo…' : `Demo mode: load ${DEMO_BURST_COUNT}-rider surge`}
         </button>
       </div>
       {demoNote && (
-        <div className="lr-note-warn" role="status">
+        <div className="lr-note-warn" role="status" style={{ marginTop: '0.5rem' }}>
           <strong>Demo scenario:</strong> {demoNote}
         </div>
       )}
@@ -64,6 +82,6 @@ export function DemoModeButton() {
           {error}
         </p>
       )}
-    </div>
+    </section>
   );
 }

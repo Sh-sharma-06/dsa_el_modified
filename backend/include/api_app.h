@@ -123,6 +123,7 @@ void app_bump_geometry_version(AppCtx *ctx);
  *        without modifying the live simulation state.
  */
 Status app_replay_compare(const AppCtx *ctx, int to_route, int has_duration_min, double duration_min,
+                          int has_surge, size_t surge_stop, int surge_count,
                           uint64_t *seed_out, int *target_route_out, int *used_spare_out,
                           SimStats *baseline_out, SimStats *with_spare_out, double *horizon_min_out);
 

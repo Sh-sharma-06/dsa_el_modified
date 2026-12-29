@@ -200,26 +200,30 @@ function PanController() {
 
 interface RouteGeometryLayerInnerProps {
   geometry: GeometryResponse | null;
+  routeFilter?: number | null;
 }
 
 const RouteGeometryLayerInner = memo(
-  function RouteGeometryLayerInner({ geometry }: RouteGeometryLayerInnerProps) {
+  function RouteGeometryLayerInner({ geometry, routeFilter = null }: RouteGeometryLayerInnerProps) {
     if (!geometry) {
       return null;
     }
     return (
       <>
-        {geometry.legs.map((leg) => (
-          <Polyline
-            key={`leg-${leg.route}-${leg.leg}`}
-            positions={leg.path}
-            pathOptions={{
-              color: routeColor(leg.route),
-              weight: 3,
-              opacity: 0.78,
-            }}
-          />
-        ))}
+        {geometry.legs.map((leg) => {
+          const dimmed = routeFilter !== null && leg.route !== routeFilter;
+          return (
+            <Polyline
+              key={`leg-${leg.route}-${leg.leg}`}
+              positions={leg.path}
+              pathOptions={{
+                color: routeColor(leg.route),
+                weight: dimmed ? 2 : routeFilter !== null ? 5 : 3,
+                opacity: dimmed ? 0.2 : 0.85,
+              }}
+            />
+          );
+        })}
         <Pane name="blocked-roads" style={{ zIndex: 450 }}>
           {geometry.blocked.map((seg, idx) => (
             <Polyline
@@ -253,9 +257,9 @@ const RouteGeometryLayerInner = memo(
     (prev.geometry === null) === (next.geometry === null),
 );
 
-function RouteGeometryLayer() {
+function RouteGeometryLayer({ routeFilter = null }: { routeFilter?: number | null }) {
   const { geometry } = useMapState();
-  return <RouteGeometryLayerInner geometry={geometry} />;
+  return <RouteGeometryLayerInner geometry={geometry} routeFilter={routeFilter} />;
 }
 
 function SelectedBlockDetourLayerInner({
@@ -901,7 +905,13 @@ function MapToastOverlay() {
  * Interactive Leaflet map wrapped in React.memo and decoupled from 1 Hz state
  * updates so polling does not trigger React commits in the map tree.
  */
-export const MapView = memo(function MapView() {
+export const MapView = memo(function MapView({
+  routeFilter = null,
+  compactMarkers = false,
+}: {
+  routeFilter?: number | null;
+  compactMarkers?: boolean;
+} = {}) {
   return (
     <div className="map-wrapper" data-testid="map-view">
       <MapToastProvider>
@@ -913,16 +923,16 @@ export const MapView = memo(function MapView() {
           >
             <TileLayer
               url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-              attribution="(c) OpenStreetMap contributors"
+              attribution="© OpenStreetMap contributors"
             />
             <FitBoundsOnStops />
             <PanController />
-            <RouteGeometryLayer />
+            <RouteGeometryLayer routeFilter={routeFilter} />
             <SelectedBlockDetourLayer />
             <OptimizedPathLayer />
             <StopMarkersLayer />
             <RoadModeMapLayer />
-            <BusLayer />
+            <BusLayer routeFilter={routeFilter} compactMarkers={compactMarkers} />
           </MapContainer>
           <RoadModeOverlay />
           <MapToastOverlay />

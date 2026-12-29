@@ -41,7 +41,7 @@ Live traffic flow lookups are proxied by the **C backend** (`GET /api/traffic/fl
    ```env
    TOMTOM_API_KEY=your_tomtom_key_here
    ```
-3. Start `backend/build/transport_server` normally (omit `--offline` if you also want live corridor polling inside the simulation).
+3. Start `backend/build/transport_server` from either the project root or `backend/` (it loads `backend/.env` relative to the executable and working directory, and logs `TomTom key: found` or `TomTom key: missing` at startup without printing the key). Omit `--offline` if you also want live corridor polling inside the simulation.
 
 If no TomTom reading is available for a route in the Crowd planner, the planner assumes **18 km/h** and labels the travel time **`estimated, no live traffic`**. Any road explicitly reported as closed by TomTom stays excluded.
 

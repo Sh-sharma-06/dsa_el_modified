@@ -3,15 +3,17 @@ import { createRoot } from 'react-dom/client';
 import 'leaflet/dist/leaflet.css';
 import './styles.css';
 import './layoutRedesign.css';
+import { BackendOfflineBanner } from './components/BackendOfflineBanner';
 import BengaluruRoutes from './components/BengaluruRoutes';
 import { BunchingAlert } from './components/BunchingAlert';
 import { BusTimeline } from './components/BusTimeline';
-import { CompareView } from './components/CompareView';
 import { ControlPanel } from './components/ControlPanel';
-import { DemoModeButton } from './components/DemoModeButton';
+import { DemoModeButton, type DemoSurgeInfo } from './components/DemoModeButton';
 import { DispatchReplay } from './components/DispatchReplay';
 import { DsView } from './components/DsView';
-import { FleetBusTable, FleetHowItWorks, FleetTiles } from './components/FleetLayoutParts';
+import { FleetEvalInsights } from './components/FleetEvalInsights';
+import { FleetHowItWorks, FleetTiles } from './components/FleetLayoutParts';
+import { FleetPlaybackBar } from './components/FleetPlaybackBar';
 import { MapView } from './components/MapView';
 import { MultiBusAssignment } from './components/MultiBusAssignment';
 import { BlockDialog } from './components/BlockDialog';
@@ -21,32 +23,38 @@ import { AppStateProvider, useAppState } from './state/AppState';
 
 function FleetWorkspace() {
   const { blockDialogEdge, closeBlockDialog } = useAppState();
+  const [routeFilter, setRouteFilter] = useState<number | null>(null);
+  const [demoSurge, setDemoSurge] = useState<DemoSurgeInfo | null>(null);
+
   return (
     <main className="lr-page">
+      <BackendOfflineBanner />
       <header className="lr-question-bar">
         <div>
           <h1>Do we need to send an extra bus right now?</h1>
           <p className="lr-question-help">
-            Compare live simulated queues against free seats on running buses to decide if a reserve bus should be dispatched.
+            Compare live simulated queues against free seats on running buses, then test with or without one extra bus.
           </p>
         </div>
         <ol className="lr-steps" aria-label="Steps">
-          <li><span className="lr-step-num">1</span>Check the fleet</li>
-          <li><span className="lr-step-num">2</span>Read the answer</li>
-          <li><span className="lr-step-num">3</span>Move a bus</li>
+          <li><span className="lr-step-num">1</span>Load surge</li>
+          <li><span className="lr-step-num">2</span>See the recommendation</li>
+          <li><span className="lr-step-num">3</span>Compare without and with</li>
+          <li><span className="lr-step-num">4</span>Press Start</li>
         </ol>
       </header>
 
       <div className="lr-grid lr-grid--with-below">
         <aside className="lr-col-inputs" aria-label="Fleet inputs">
-          <DemoModeButton />
+          <DemoModeButton onDemoLoaded={setDemoSurge} />
           <FleetTiles />
           <ControlPanel fleetOnly hideRecommendation hideBusTable />
         </aside>
 
         <section className="lr-col-map" aria-label="Fleet map">
+          <FleetPlaybackBar routeFilter={routeFilter} onRouteFilterChange={setRouteFilter} />
           <div className="lr-map-frame">
-            <MapView />
+            <MapView routeFilter={routeFilter} compactMarkers />
           </div>
         </section>
 
@@ -57,10 +65,9 @@ function FleetWorkspace() {
         </aside>
 
         <div className="lr-below">
-          <FleetBusTable />
-          <DispatchReplay />
+          <DispatchReplay demoSurge={demoSurge} />
           <BusTimeline />
-          <CompareView />
+          <FleetEvalInsights />
         </div>
 
         <div className="lr-how-area">
@@ -108,15 +115,16 @@ function Workspace() {
       )}
       {tab === 'ds' && (
         <main className="lr-page">
-          <header className="lr-question-bar">
-            <div>
-              <h1>Data structures</h1>
-              <p className="lr-question-help">
-                Inspect the AVL schedule, undo history stack, bus journey linked list, fleet tree, and shortest-path optimizer.
-              </p>
-            </div>
-          </header>
           <AppStateProvider>
+            <BackendOfflineBanner />
+            <header className="lr-question-bar">
+              <div>
+                <h1>Data structures</h1>
+                <p className="lr-question-help">
+                  Inspect the AVL schedule, undo history stack, bus journey linked list, fleet tree, and shortest-path optimizer.
+                </p>
+              </div>
+            </header>
             <DsView />
           </AppStateProvider>
         </main>

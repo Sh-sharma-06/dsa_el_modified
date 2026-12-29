@@ -11,6 +11,7 @@ export interface Closure {
   point: LatLngTuple;
   label: string;
   km: number;
+  segmentPath?: LatLngTuple[];
 }
 
 export interface RouteSearchResult {
