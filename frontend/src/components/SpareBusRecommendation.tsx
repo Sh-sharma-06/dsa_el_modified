@@ -6,20 +6,34 @@ import './enhancements.css';
 import '../layoutRedesign.css';
 
 const DEFAULT_ETA_WINDOW_MIN = 10;
+const MAX_WAIT_THRESHOLD_MIN = 20;
 
 export function SpareBusRecommendation() {
-  const {state, routes, config} = useAppState();
+  const {state, routes, config, metrics} = useAppState();
   const [windowMin, setWindowMin] = useState(DEFAULT_ETA_WINDOW_MIN);
+  const [prioritizeMaxWait, setPrioritizeMaxWait] = useState(false);
   const spare = state?.buses.find(bus => bus.state === 'reserve' && bus.pending_route < 0);
   const queues = new Map(state?.queues.map(queue => [queue.stop, queue.waiting]));
+  const maxWaitByRoute = new Map((metrics?.routes ?? []).map(r => [r.route, (r.max_wait_s ?? 0) / 60]));
   const capacity = spare?.capacity ?? config?.capacity ?? 60;
   const candidates = (routes?.routes ?? []).map(route => {
     const pickups = [...new Set(route.stops)].filter(stop => (queues.get(stop) ?? 0) > 0);
     const waiting = pickups.reduce((sum, stop) => sum + (queues.get(stop) ?? 0), 0);
     const seats = (state?.buses ?? []).filter(bus => bus.state === 'running' && bus.route === route.id)
       .reduce((sum,bus) => sum + Math.max(0,(bus.capacity ?? config?.capacity ?? 60)-bus.load),0);
-    return {route, pickups, waiting, seats, gain: Math.min(capacity, Math.max(0, waiting-seats))};
-  }).sort((a,b) => b.gain-a.gain);
+    const maxWaitMin = maxWaitByRoute.get(route.id) ?? 0;
+    const overMaxWait = waiting > 0 && maxWaitMin > MAX_WAIT_THRESHOLD_MIN;
+    return {route, pickups, waiting, seats, maxWaitMin, overMaxWait, gain: Math.min(capacity, Math.max(0, waiting-seats))};
+  }).sort((a,b) => {
+    if (prioritizeMaxWait && a.overMaxWait !== b.overMaxWait) {
+      return a.overMaxWait ? -1 : 1;
+    }
+    if (prioritizeMaxWait && a.overMaxWait && b.overMaxWait && Math.abs(a.maxWaitMin - b.maxWaitMin) > 0.05) {
+      return b.maxWaitMin - a.maxWaitMin;
+    }
+    return b.gain - a.gain;
+  });
+  const anyOverMaxWait = candidates.some(row => row.overMaxWait);
   const leaders = candidates.filter(row => row.gain>0 && row.gain===candidates[0].gain);
   const targets = leaders.length>1 ? [...new Set(leaders.flatMap(row=>row.pickups))].sort((a,b)=>a-b).join(',') : '';
   const start = spare?.stop_idx ?? -1;
@@ -142,6 +156,21 @@ export function SpareBusRecommendation() {
         <p>{spare ? 'Available reserve: Bus '+spare.id+'.' : 'No reserve bus available. This estimate assumes one spare bus.'}
         {leaders.length>1 && (Number.isFinite(fastest) ? ' Fastest traffic-adjusted trip to a waiting stop: '+(fastest/60).toFixed(1)+' min.' : ' Pickup gains are tied; a traffic-time comparison is unavailable or pending.')}</p>
       </div>
+      <div className="spare-eta-controls" style={{ marginBottom: '0.55rem' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={prioritizeMaxWait}
+            onChange={(e) => setPrioritizeMaxWait(e.target.checked)}
+          />
+          Prioritise stops waiting over {MAX_WAIT_THRESHOLD_MIN} min
+        </label>
+      </div>
+      {prioritizeMaxWait && !anyOverMaxWait && (
+        <p className="lr-help" role="status">
+          No routes currently exceed the {MAX_WAIT_THRESHOLD_MIN}-minute wait threshold (simulated metrics).
+        </p>
+      )}
       <div className="lr-table-wrap">
         <table className="data-table"><thead><tr>{['Route','Waiting','Free seats on running buses','Extra pickups'].map(h=><th key={h}>{h}</th>)}</tr></thead>
         <tbody>{candidates.map(({route,waiting,seats,gain})=><tr key={route.id}><th scope="row">{route.name}</th><td>{waiting}</td><td>{seats}</td><td>{gain}</td></tr>)}</tbody></table>
@@ -154,6 +183,7 @@ export function SpareBusRecommendation() {
               <tr>
                 <th>Route</th>
                 <th>Spare seats</th>
+                <th>Max wait</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -161,12 +191,25 @@ export function SpareBusRecommendation() {
               {candidates.map((row) => {
                 const spareSeats = row.seats - row.waiting;
                 const isTightest = spareSeats === tightestSpare;
-                const statusClass = row.gain > 0 ? 'lr-status--short' : isTightest ? 'lr-status--tight' : 'lr-status--ok';
-                const statusText = row.gain > 0 ? 'Needs bus' : isTightest ? 'Fewest to spare' : 'Covered';
+                const statusClass = row.overMaxWait && prioritizeMaxWait
+                  ? 'lr-status--tight'
+                  : row.gain > 0
+                    ? 'lr-status--short'
+                    : isTightest
+                      ? 'lr-status--tight'
+                      : 'lr-status--ok';
+                const statusText = row.overMaxWait && prioritizeMaxWait
+                  ? `Over ${MAX_WAIT_THRESHOLD_MIN}m`
+                  : row.gain > 0
+                    ? 'Needs bus'
+                    : isTightest
+                      ? 'Fewest to spare'
+                      : 'Covered';
                 return (
-                  <tr key={row.route.id} className={isTightest ? 'lr-row-tight' : undefined}>
+                  <tr key={row.route.id} className={isTightest || (prioritizeMaxWait && row.overMaxWait) ? 'lr-row-tight' : undefined}>
                     <th scope="row">{row.route.name}</th>
                     <td>{spareSeats}</td>
+                    <td>{row.maxWaitMin > 0 ? `${row.maxWaitMin.toFixed(1)} min` : '—'}</td>
                     <td><span className={`lr-status ${statusClass}`}>{statusText}</span></td>
                   </tr>
                 );
