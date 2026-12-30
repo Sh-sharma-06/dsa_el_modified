@@ -1,7 +1,10 @@
+import {RoutePathways} from './RoutePathways';
+import {allocateSeats} from './allocateSeats';
+import type {DispatchPlan} from './PlannedDispatch';
 import peakCrowds from '../peakCrowds.json';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMapEvents, useMap } from 'react-leaflet';
-import type { LatLngTuple } from 'leaflet';
+import { CircleMarker, Marker, MapContainer, Polyline, TileLayer, Tooltip, useMapEvents, useMap } from 'react-leaflet';
+import { divIcon, type LatLngTuple } from 'leaflet';
 
 interface Service {service:string; stops:string[]; path:LatLngTuple[]; km:number}
 const last = <T,>(values:T[]) => values[values.length-1];
@@ -23,6 +26,11 @@ function roadDistance(p:LatLngTuple,a:LatLngTuple,b:LatLngTuple){
 function MapClick({onPick}:{onPick:(p:LatLngTuple)=>void}){
   useMapEvents({click:e=>onPick([e.latlng.lat,e.latlng.lng])});return null;
 }
+const previewBusIcon=divIcon({
+  className:'preview-bus-marker',
+  html:'<span aria-hidden="true">&#x1F68C;</span>',
+  iconSize:[36,36],iconAnchor:[18,18],
+});
 function BusPreview({path,duration=20000}:{path:LatLngTuple[];duration?:number}) {
   const lengths=useMemo(()=>{
     const values=[0];
@@ -49,8 +57,11 @@ function BusPreview({path,duration=20000}:{path:LatLngTuple[];duration?:number})
     const a=path[i-1],b=path[i],t=(travelled-lengths[i-1])/(lengths[i]-lengths[i-1]);
     position=[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])];
   }
-  return <CircleMarker center={position} radius={9} pathOptions={{color:'white',fillColor:'#7721af',fillOpacity:1}}>
-    <Tooltip permanent direction="top">{progress===1?'Bus arrived':'Simulated bus'}</Tooltip></CircleMarker>;
+  return <Marker position={position} icon={previewBusIcon} zIndexOffset={1500} title="Simulated bus">
+    <Tooltip permanent direction="top" offset={[0,-17]}>
+      {progress===1?'Bus arrived':Math.round(progress*100)+'% of route'}
+    </Tooltip>
+  </Marker>;;
 }
 function samplePoint(route:Service){
   const [lat,lon]=route.path[Math.floor(route.path.length/2)];
@@ -112,8 +123,8 @@ function search(routes:Service[],crowd:Record<string,number>,blocks:Closure[], s
 
 const PRES_CSS = `
 .bmtc-pres {
-  background: #f6f7f9;
-  color: #111827;
+  background: #eaf4f8;
+  color: #032946;
   min-height: 100vh;
   padding: 24px 28px 40px;
   font-size: 15px;
@@ -142,16 +153,16 @@ const PRES_CSS = `
   font-size: 28px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: #0f172a;
+  color: #032946;
 }
 .bmtc-pres__subtitle {
   margin: 4px 0 0;
   font-size: 15px;
-  color: #475569;
+  color: #285872;
 }
 .bmtc-pres__card {
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #a7d5e4;
   border-radius: 12px;
   padding: 20px 22px;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
@@ -159,7 +170,7 @@ const PRES_CSS = `
 .bmtc-pres__banner {
   border-radius: 12px;
   padding: 20px 24px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #a7d5e4;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
   display: flex;
   flex-wrap: wrap;
@@ -168,9 +179,9 @@ const PRES_CSS = `
   gap: 16px;
 }
 .bmtc-pres__banner--clear {
-  background: #f0fdf4;
-  border-color: #bbf7d0;
-  color: #14532d;
+  background: #d8edf4;
+  border-color: #83bcd2;
+  color: #034b79;
 }
 .bmtc-pres__banner--alert {
   background: #fef2f2;
@@ -178,9 +189,9 @@ const PRES_CSS = `
   color: #7f1d1d;
 }
 .bmtc-pres__banner--better {
-  background: #eff6ff;
-  border-color: #bfdbfe;
-  color: #1e3a8a;
+  background: #e4f2f7;
+  border-color: #83bcd2;
+  color: #044e81;
 }
 .bmtc-pres__banner-text {
   font-size: 21px;
@@ -194,7 +205,7 @@ const PRES_CSS = `
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.85);
   border: 1px solid rgba(15, 23, 42, 0.1);
-  color: #1e293b;
+  color: #063957;
 }
 .bmtc-pres__kpis {
   display: grid;
@@ -206,19 +217,19 @@ const PRES_CSS = `
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #64748b;
+  color: #32627b;
   margin-bottom: 6px;
 }
 .bmtc-pres__kpi-value {
   font-size: 30px;
   font-weight: 700;
-  color: #0f172a;
+  color: #032946;
   line-height: 1.15;
 }
 .bmtc-pres__kpi-sub {
   margin-top: 6px;
   font-size: 14px;
-  color: #475569;
+  color: #285872;
 }
 .bmtc-pres__workspace {
   display: grid;
@@ -235,8 +246,8 @@ const PRES_CSS = `
   margin: 0 0 14px;
   font-size: 18px;
   font-weight: 700;
-  color: #0f172a;
-  border-bottom: 1px solid #f1f5f9;
+  color: #032946;
+  border-bottom: 1px solid #dfedf3;
   padding-bottom: 10px;
 }
 .bmtc-pres__field {
@@ -246,7 +257,7 @@ const PRES_CSS = `
   margin-bottom: 14px;
   font-size: 15px;
   font-weight: 500;
-  color: #1e293b;
+  color: #063957;
 }
 .bmtc-pres__field:last-child {
   margin-bottom: 0;
@@ -258,10 +269,10 @@ const PRES_CSS = `
 }
 .bmtc-pres__field select {
   padding: 9px 12px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #83bcd2;
   border-radius: 8px;
   background: #ffffff;
-  color: #0f172a;
+  color: #032946;
 }
 .bmtc-pres__btn {
   display: inline-flex;
@@ -269,15 +280,15 @@ const PRES_CSS = `
   justify-content: center;
   padding: 9px 14px;
   border-radius: 8px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #83bcd2;
   background: #ffffff;
-  color: #0f172a;
+  color: #032946;
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
 }
 .bmtc-pres__btn:hover:not(:disabled) {
-  background: #f8fafc;
+  background: #f2f8fb;
   border-color: #94a3b8;
 }
 .bmtc-pres__btn:disabled {
@@ -285,8 +296,8 @@ const PRES_CSS = `
   cursor: not-allowed;
 }
 .bmtc-pres__btn--primary {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
+  background: #034673;
+  border-color: #034673;
   color: #ffffff;
 }
 .bmtc-pres__btn--primary:hover:not(:disabled) {
@@ -301,7 +312,7 @@ const PRES_CSS = `
 .bmtc-pres__hint {
   margin: 8px 0 0;
   font-size: 14px;
-  color: #475569;
+  color: #285872;
 }
 .bmtc-pres__alert {
   margin: 10px 0 0;
@@ -327,8 +338,8 @@ const PRES_CSS = `
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: #f2f8fb;
+  border: 1px solid #a7d5e4;
   border-radius: 8px;
   font-size: 14px;
 }
@@ -343,12 +354,12 @@ const PRES_CSS = `
   align-items: center;
   gap: 12px 22px;
   padding: 12px 16px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: #f2f8fb;
+  border: 1px solid #a7d5e4;
   border-radius: 10px;
   font-size: 15px;
   font-weight: 600;
-  color: #1e293b;
+  color: #063957;
 }
 .bmtc-pres__legend-item {
   display: inline-flex;
@@ -365,7 +376,7 @@ const PRES_CSS = `
   display: inline-block;
   width: 24px;
   height: 0;
-  border-top: 3px dashed #64748b;
+  border-top: 3px dashed #32627b;
 }
 .bmtc-pres__swatch-dot {
   display: inline-block;
@@ -380,7 +391,7 @@ const PRES_CSS = `
   width: 100%;
   border-radius: 10px;
   overflow: hidden;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #83bcd2;
 }
 .bmtc-pres__map-frame .leaflet-tile-pane {
   filter: saturate(0.55) brightness(1.04) contrast(0.94);
@@ -389,11 +400,11 @@ const PRES_CSS = `
   margin: 0 0 8px;
   font-size: 20px;
   font-weight: 700;
-  color: #0f172a;
+  color: #032946;
 }
 .bmtc-pres__table-card p {
   margin: 0 0 16px;
-  color: #475569;
+  color: #285872;
   font-size: 15px;
 }
 .bmtc-pres__table {
@@ -404,8 +415,8 @@ const PRES_CSS = `
 .bmtc-pres__table th {
   text-align: left;
   padding: 12px 14px;
-  border-bottom: 2px solid #e2e8f0;
-  color: #475569;
+  border-bottom: 2px solid #a7d5e4;
+  color: #285872;
   font-size: 13px;
   font-weight: 700;
   text-transform: uppercase;
@@ -413,11 +424,11 @@ const PRES_CSS = `
 }
 .bmtc-pres__table td {
   padding: 12px 14px;
-  border-bottom: 1px solid #f1f5f9;
-  color: #0f172a;
+  border-bottom: 1px solid #dfedf3;
+  color: #032946;
 }
 .bmtc-pres__table tr.is-chosen {
-  background: #eff6ff;
+  background: #e4f2f7;
   font-weight: 700;
 }
 .bmtc-pres__pill {
@@ -451,7 +462,7 @@ const PRES_CSS = `
 }
 `;
 
-export default function BengaluruRoutes() {
+export default function BengaluruRoutes({onApply}:{onApply:(plan:DispatchPlan)=>void}) {
   const [services,setServices]=useState<Service[]>([]);
   const [error,setError]=useState('');
   const [origin,setOrigin]=useState(''),[destination,setDestination]=useState('');
@@ -462,7 +473,7 @@ export default function BengaluruRoutes() {
   const [choosing,setChoosing]=useState(false);
 
   const [preview,setPreview]=useState<Service|null>(null);
-  function reset(){setBlocks([]);setChoosing(false);setCrowd({});setStop('');setPreview(null);}
+  function reset(){setBlocks([]);setChoosing(false);setCrowd({});setAges({});setStop('');setPreview(null);}
   useEffect(()=>{
     const controller=new AbortController();
     fetch('/bmtc-stop-points.json',{signal:controller.signal}).then(r=>r.json()).then(setPoints)
@@ -499,11 +510,21 @@ export default function BengaluruRoutes() {
   const [mode,setMode]=useState("manual");
   const [period,setPeriod]=useState("morning");
   const crowd:Record<string,number>=mode==="manual"?manualCrowd:peakCrowds[period as keyof typeof peakCrowds];
+  const [budget,setBudget]=useState(2);
+  const [protect,setProtect]=useState(false);
+  const [threshold,setThreshold]=useState(20);
+  const [ages,setAges]=useState<Record<string,number>>({});
   const ranked=options.flatMap(route=>{
     const candidate=search([route],crowd,blocks,traffic?.speeds??new Map<string,number>());
-    return candidate?[candidate]:[];
-  }).sort((a,b)=>b.people-a.people || a.g-b.g);
+    if(!candidate)return [];
+    const rows=allocateSeats([...new Set(route.stops.slice(0,-1))].map(name=>({
+      name,waiting:crowd[name]??0,urgent:protect && (ages[name]??0)>=threshold
+    })),budget);
+    const urgent=rows.reduce((sum,r)=>sum+(r.urgent?r.board:0),0);
+    return [{...candidate,rows,urgent,demand:candidate.people,busesRequired:Math.ceil(candidate.people/60),people:rows.reduce((sum,r)=>sum+r.board,0)}];
+  }).sort((a,b)=>b.urgent-a.urgent || b.people-a.people || a.g-b.g);
   const best=ranked[0];
+  const coverageBest=[...ranked].sort((a,b)=>b.people-a.people||a.g-b.g)[0];
   const result=ranked.find(entry=>entry.route===alternative)??best;
   const selected=result?.route;
   const stops=[...new Set(options.flatMap(r=>r.stops.slice(0,-1)))].filter(s=>s!==to).sort();
@@ -547,7 +568,7 @@ export default function BengaluruRoutes() {
   });
   const liveSpeed=(route:Service)=>traffic?.speeds.get(samplePoint(route));
   const heavy=(route:Service)=>{const v=liveSpeed(route);return v!==undefined && v<HEAVY_KMH;};
-  const better=result && best && result!==best && (best.people>result.people || best.g<result.g) ? best : undefined;
+  const better=result && best && result!==best && (best.urgent>result.urgent || best.people>result.people || best.g<result.g) ? best : undefined;
   const headline=!selected ? 'No direct path is open for this trip.'
     : better ? 'A better path exists: '+better.route.service+' (green).'
     : heavy(selected) ? 'Heavy traffic on your path (red).'
@@ -582,6 +603,7 @@ export default function BengaluruRoutes() {
   return (
     <main className="bmtc-pres">
       <style>{PRES_CSS}</style>
+      <RoutePathways paths={options} eligible={ranked} crowd={crowd} budget={budget}/>
       <div className="bmtc-pres__container">
         <header className="bmtc-pres__header">
           <div>
@@ -642,7 +664,7 @@ export default function BengaluruRoutes() {
             </div>
             <div className="bmtc-pres__kpi-sub">
               {result
-                ? `${Math.ceil(result.people / 60)} bus(es) needed (60 seats/bus)`
+                ? `${result.busesRequired} bus(es) to clear this route`
                 : 'No active selection'}
             </div>
           </div>
@@ -699,6 +721,26 @@ export default function BengaluruRoutes() {
                 </select>
               </label>
 
+              <fieldset className="dispatch-settings">
+                <legend>Fleet budget &amp; wait priority</legend>
+                <label className="bmtc-pres__field">
+                  <span>Buses available <strong>{budget}</strong></span>
+                  <input type="range" min="0" max="36" value={budget} onChange={e=>setBudget(Number(e.target.value))}/>
+                </label>
+                <small>{budget*60} seats available for this trip</small>
+                <label className="dispatch-toggle"><input type="checkbox" checked={protect} onChange={e=>setProtect(e.target.checked)}/> Prioritize long waits</label>
+                {protect && <>
+                  <label className="bmtc-pres__field">Maximum wait · {threshold} min
+                    <input type="range" min="1" max="120" value={threshold} onChange={e=>setThreshold(Number(e.target.value))}/>
+                  </label>
+                  <label className="bmtc-pres__field">Pickup stop
+                    <select value={pickup??''} onChange={e=>setStop(e.target.value)}>{stops.map(name=><option key={name}>{name}</option>)}</select>
+                  </label>
+                  <label className="bmtc-pres__field">Time already waiting · {ages[pickup]??0} min
+                    <input type="range" min="0" max="120" value={ages[pickup]??0} onChange={e=>setAges({...ages,[pickup]:Number(e.target.value)})}/>
+                  </label>
+                </>}
+              </fieldset>
               {selected && result ? (
                 <>
                   <label className="bmtc-pres__field">
@@ -726,14 +768,24 @@ export default function BengaluruRoutes() {
 
                   <p className="bmtc-pres__hint">
                     {result === best
-                      ? 'Recommended: serves the most waiting passengers with the shortest estimated driving time.'
-                      : result.people < best.people
+                      ? (protect?'Recommended for overdue pickups first, then total pickups and driving time.':'Recommended for total pickups within budget, then driving time.')
+                      : result.urgent < best.urgent ? 'This route serves fewer overdue passengers.' : result.people < best.people
                         ? `Serves ${best.people - result.people} fewer passengers than ${best.route.service}. Crowd coverage has first priority.`
                         : result.g > best.g
                           ? `Serves the same crowd, but takes ${(result.g - best.g).toFixed(1)} min longer.`
                           : 'Ties the recommended path on crowd coverage and estimated time.'}
                   </p>
 
+                  {protect && <p>{result.urgent} overdue passengers can board. Prioritizing long waits changes total pickups by {best.people-coverageBest.people} on the recommended route.</p>}
+                  <section className="dispatch-forecast" aria-label="Pickup forecast">
+                    <h3>Pickup forecast</h3><p>{result.demand} waiting across pickup stops · {result.busesRequired} buses required at 60 seats each. This assumes one trip per empty bus and all riders staying aboard until the destination.</p>
+                    <div className="dispatch-totals"><span><b>{result.people}</b> can board</span><span><b>{result.demand-result.people}</b> left on this route</span></div>
+                    {result.demand>0 ? <details><summary>View stop breakdown</summary>
+                      <table className="data-table"><thead><tr><th>Stop</th><th>Waiting</th><th>Board</th><th>Left</th></tr></thead>
+                        <tbody>{result.rows.filter(row=>row.waiting>0).map(row=><tr key={row.name}><th scope="row">{row.name}{row.urgent && <small>Overdue</small>}</th><td>{row.waiting}</td><td>{row.board}</td><td className={row.left?'dispatch-shortfall':''}>{row.left}</td></tr>)}</tbody>
+                      </table>
+                    </details> : <p>Add passengers under Passenger demand to see stop pickups.</p>}
+                  </section>
                   {ranked.length === 1 && (
                     <p className="bmtc-pres__hint">
                       Only one published direct path qualifies under current closures and traffic.
@@ -750,22 +802,32 @@ export default function BengaluruRoutes() {
                     <button
                       type="button"
                       className="bmtc-pres__btn bmtc-pres__btn--primary"
-                      onClick={() => setPreview(preview === selected ? null : selected)}
+                      onClick={() => {setPreview(preview === selected ? null : selected); if(preview!==selected)document.querySelector('.bmtc-pres__map-card')?.scrollIntoView({block:'center'});}}
                     >
-                      {preview === selected ? 'End bus preview' : 'Simulate bus movement'}
+                      {preview === selected ? 'End bus preview' : 'Show bus moving on map'}
                     </button>
+                    <button className="bmtc-pres__btn" onClick={()=>{
+                      const seen=new Set<string>();
+                      const pickups=anchors.map((a,i)=>{
+                        const waiting=seen.has(a.name)||i===anchors.length-1?0:crowd[a.name]??0;
+                        seen.add(a.name);
+                        return {name:a.name,index:a.index,waiting,urgent:protect && (ages[a.name]??0)>=threshold};
+                      });
+                      onApply({service:selected.service,path:selected.path,stops:pickups,closures:blocks,minutes:result.g,budget});
+                    }}>Apply this plan to fleet</button>
                   </div>
 
-                  <details style={{ marginTop: 14 }}>
-                    <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
-                      Stops along {selected.service} ({selected.stops.length})
-                    </summary>
-                    <ol style={{ margin: '10px 0 0', paddingLeft: 20 }}>
-                      {selected.stops.map((s, i) => (
-                        <li key={i}>{s}</li>
+                  <section aria-label="Stop sequence" className="stop-sequence">
+                    <h3>Stops along {selected.service}</h3>
+                    <ol tabIndex={0} aria-label="Stops in travel order">
+                      {selected.stops.map((name,i)=>(
+                        <li key={i}>
+                          <span className="stop-node">{i===0 && <small>Start</small>}{i===selected.stops.length-1 && <small>Destination</small>}{name}</span>
+                          {i<selected.stops.length-1 && <span className="stop-link" aria-hidden="true">&rarr;</span>}
+                        </li>
                       ))}
                     </ol>
-                  </details>
+                  </section>
                 </>
               ) : (
                 frame && (
@@ -928,7 +990,7 @@ export default function BengaluruRoutes() {
               <span className="bmtc-pres__legend-item">
                 <i className="bmtc-pres__swatch-line" style={{ background: '#dc2626' }} />
                 <i className="bmtc-pres__swatch-dot" />
-                Heavy traffic (&lt; {HEAVY_KMH} km/h) / crowded stop
+                Heavy traffic (&lt; {HEAVY_KMH} km/h) / passengers left waiting
               </span>
               <span className="bmtc-pres__legend-item">
                 <i className="bmtc-pres__swatch-dashed" />
@@ -1013,14 +1075,14 @@ export default function BengaluruRoutes() {
                     pathOptions={{
                       color: '#ffffff',
                       weight: 2,
-                      fillColor: (crowd[s.name] || 0) >= 60 ? '#dc2626' : '#933c00',
+                      fillColor: result?.rows.some(r=>r.name===s.name && r.left>0) ? '#dc2626' : '#933c00',
                       fillOpacity: 1,
                     }}
                   >
                     <Tooltip permanent direction="bottom">
                       <strong>{s.name}</strong>
                       <br />
-                      {crowd[s.name] || 0} waiting (scenario)
+                      {crowd[s.name] || 0} waiting · {result?.rows.find(r=>r.name===s.name)?.left ?? (crowd[s.name]||0)} left after pickup{protect && (ages[s.name]??0)>=threshold && crowd[s.name]>0 ? ' · overdue' : ''}
                     </Tooltip>
                   </CircleMarker>
                 ))}
@@ -1106,7 +1168,9 @@ export default function BengaluruRoutes() {
                     <th>Cost (min)</th>
                     <th>Start estimate h (min)</th>
                     <th>Distance (km)</th>
-                    <th>Passengers</th>
+                    <th>Waiting across stops</th>
+                    <th>Buses to clear queue</th>
+                    <th>Can board with budget</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1127,6 +1191,8 @@ export default function BengaluruRoutes() {
                       <td>{e.g.toFixed(1)}</td>
                       <td>{(dist(e.route.path[0], last(e.route.path)) * e.minutesPerKm).toFixed(1)}</td>
                       <td>{e.route.km.toFixed(2)}</td>
+                      <td>{e.demand}</td>
+                      <td>{e.busesRequired}</td>
                       <td>{e.people}</td>
                     </tr>
                   ))}

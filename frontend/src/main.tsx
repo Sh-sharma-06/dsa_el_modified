@@ -1,3 +1,4 @@
+import {PlannedDispatch,type DispatchPlan} from './components/PlannedDispatch';
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import 'leaflet/dist/leaflet.css';
@@ -20,15 +21,17 @@ function FleetWorkspace() {
 }
 
 function Workspace() {
+  const [plan,setPlan]=useState<DispatchPlan|null>(null);
+  const [version,setVersion]=useState(0);
   const [fleet, setFleet] = useState(false);
   return <>
     <nav aria-label="Workspace" className="fleet-navigation">
       <button aria-pressed={!fleet} onClick={() => setFleet(false)}>Crowd planner</button>
       <button aria-pressed={fleet} onClick={() => setFleet(true)}>Fleet optimization</button>
     </nav>
-    <div hidden={fleet}><BengaluruRoutes /></div>
-    {fleet && <main className="bmtc-view"><h1>Fleet optimization</h1>
-      <AppStateProvider><FleetWorkspace /></AppStateProvider>
+    <div hidden={fleet}><BengaluruRoutes onApply={next=>{setPlan(next);setVersion(v=>v+1);setFleet(true);}} /></div>
+    {(fleet || plan) && <main hidden={!fleet} className="bmtc-view"><h1>Fleet optimization</h1>
+      <AppStateProvider>{plan?<PlannedDispatch key={version} plan={plan} onClose={()=>setPlan(null)}/>:<FleetWorkspace />}</AppStateProvider>
     </main>}
   </>;
 }

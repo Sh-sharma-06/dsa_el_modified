@@ -814,3 +814,57 @@ body,
   .fleet-map { position: relative; top: auto; height: 48vh; min-height: 300px; }
   .fleet-map .map-wrapper { min-height: 0; }
 }
+.dispatch-settings,.dispatch-forecast { min-width:0; margin:1rem 0; padding:1rem; border:1px solid #cbd5e1; border-radius:10px; background:#f8fafc; color:#172d45; }
+.dispatch-settings legend,.dispatch-forecast h3 { padding:0 .25rem; font-weight:700; font-size:1rem; }
+.dispatch-settings .bmtc-pres__field span { display:flex; justify-content:space-between; }
+.dispatch-settings input[type=range] { width:100%; accent-color:#1766a3; }
+.dispatch-settings small { display:block; margin-top:-.3rem; }
+.dispatch-toggle { display:flex; align-items:center; gap:.5rem; margin:.85rem 0 .35rem; font-weight:600; }
+.dispatch-toggle input[type=checkbox] { width:auto; }
+.dispatch-forecast h3 { margin:0 0 .6rem; padding:0; }
+.dispatch-totals { display:flex; flex-wrap:wrap; gap:.5rem 1.2rem; margin-bottom:.65rem; }
+.dispatch-totals b { font-size:1.2rem; }
+.dispatch-forecast summary { cursor:pointer; }
+.dispatch-forecast table { width:100%; margin-top:.5rem; }
+.dispatch-forecast small { display:block; color:#994300; }
+.dispatch-shortfall { color:#9c3219; font-weight:700; }
+
+/* Coastal Blues workspace */
+:root {
+  --coast-navy: #032946;
+  --coast-deep: #03395f;
+  --coast-blue: #044f83;
+  --coast-teal: #297c9c;
+  --coast-sky: #89c1d6;
+  --coast-ice: #a8d5e3;
+  --coast-wash: #eaf4f8;
+}
+.fleet-navigation { background:var(--coast-navy); border-bottom:3px solid var(--coast-teal); }
+.fleet-navigation button { background:transparent; color:#eaf5fa; }
+.fleet-navigation button:hover { background:var(--coast-deep); }
+.fleet-navigation button[aria-pressed=true] { color:white; background:var(--coast-blue); border-bottom-color:var(--coast-ice); }
+.bmtc-view { background:var(--coast-wash); color:var(--coast-navy); }
+.bmtc-view .panel-card { border-color:var(--coast-ice); }
+.bmtc-view .panel-card h2,.bmtc-view h1 { color:var(--coast-deep); }
+.bmtc-view .data-table thead th,.dispatch-forecast .data-table thead th { background:var(--coast-deep); color:white; }
+.bmtc-view .action-btn--primary { background:var(--coast-blue); color:white; }
+.bmtc-pres .dispatch-settings,.bmtc-pres .dispatch-forecast { background:#edf7fa; color:var(--coast-navy); border-color:var(--coast-sky); }
+.bmtc-pres input,.bmtc-view input { accent-color:var(--coast-blue); }
+.fleet-navigation button:focus-visible,.bmtc-pres :focus-visible,.bmtc-view :focus-visible { outline:3px solid var(--coast-teal); outline-offset:2px; }
+.preview-bus-marker { display:grid; place-items:center; border-radius:50%; background:#03395f; border:2px solid white; box-shadow:0 1px 6px #03294699; font-size:22px; line-height:1; }
+.stop-sequence { margin-top:1rem; min-width:0; }
+.stop-sequence ol { display:flex; list-style:none; padding:.3rem 0 .65rem; margin:0; overflow-x:auto; }
+.stop-sequence li { display:flex; flex:none; align-items:center; }
+.stop-node { display:grid; max-width:10rem; white-space:normal; overflow-wrap:anywhere; padding:.45rem .7rem; border:1px solid var(--coast-sky); border-radius:.5rem; background:var(--coast-wash); color:var(--coast-navy); }
+.stop-node small { font-weight:700; }
+.stop-link { padding:0 .3rem; color:var(--coast-blue); font-size:1.4rem; }
+.pathways { position:fixed; bottom:1rem; right:1rem; z-index:1001; display:flex; flex-direction:column-reverse; gap:.5rem; align-items:flex-end; }
+.pathways-toggle { background:var(--coast-deep); color:white; border:1px solid var(--coast-sky); border-radius:2rem; padding:.65rem 1rem; font-weight:700; cursor:pointer; }
+.pathways section { width:min(32rem,calc(100vw - 2rem)); max-height:68vh; overflow:auto; padding:1rem; background:white; border:1px solid var(--coast-sky); border-radius:12px; box-shadow:0 4px 24px #03294638; }
+.pathways h2,.pathways h3,.pathways p { margin:.3rem 0 .6rem; }
+.pathways select { display:block; padding:.4rem; }
+.pathways article { border-top:1px solid var(--coast-ice); padding-top:.6rem; }
+.pathways ol { display:flex; overflow-x:auto; padding:0 0 .5rem; list-style:none; }
+.pathways li { display:flex; align-items:center; flex:none; gap:.35rem; margin-right:.35rem; }
+.pathways li div { background:var(--coast-wash); border-radius:7px; padding:.5rem; max-width:12rem; }
+.pathways small { display:block; }
