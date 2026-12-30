@@ -516,9 +516,34 @@ static void test_actions_replay_compare(void) {
   Status st = api_json_replay_compare(ctx, "{\"route\":0,\"duration_min\":60}", &out);
   ASSERT_EQ(st, STATUS_OK);
   ASSERT_NOT_NULL(out);
-  ASSERT_TRUE(strstr(out, "\"baseline\"") != NULL);
-  ASSERT_TRUE(strstr(out, "\"with_spare\"") != NULL);
-  ASSERT_TRUE(strstr(out, "\"has_surge\":false") != NULL);
+  cJSON *root = cJSON_Parse(out);
+  ASSERT_NOT_NULL(root);
+  cJSON *horizon = cJSON_GetObjectItemCaseSensitive(root, "horizon_min");
+  cJSON *base = cJSON_GetObjectItemCaseSensitive(root, "baseline");
+  cJSON *spare = cJSON_GetObjectItemCaseSensitive(root, "with_spare");
+  cJSON *has_surge = cJSON_GetObjectItemCaseSensitive(root, "has_surge");
+  ASSERT_NOT_NULL(horizon);
+  ASSERT_NOT_NULL(base);
+  ASSERT_NOT_NULL(spare);
+  ASSERT_NOT_NULL(has_surge);
+  ASSERT_NEAR(horizon->valuedouble, 60.0, 1e-6);
+  ASSERT_EQ(cJSON_IsFalse(has_surge), 1);
+  ASSERT_TRUE(cJSON_GetObjectItemCaseSensitive(base, "served")->valuedouble >= 0.0);
+  ASSERT_TRUE(cJSON_GetObjectItemCaseSensitive(base, "still_waiting")->valuedouble >= 0.0);
+  ASSERT_TRUE(cJSON_GetObjectItemCaseSensitive(spare, "served")->valuedouble >= 0.0);
+  ASSERT_TRUE(cJSON_GetObjectItemCaseSensitive(spare, "still_waiting")->valuedouble >= 0.0);
+  cJSON_Delete(root);
+  free(out);
+  out = NULL;
+
+  /* Longer horizon also uses minutes (not end_min * 60.0 seconds). */
+  st = api_json_replay_compare(ctx, "{\"route\":0,\"duration_min\":120}", &out);
+  ASSERT_EQ(st, STATUS_OK);
+  ASSERT_NOT_NULL(out);
+  root = cJSON_Parse(out);
+  ASSERT_NOT_NULL(root);
+  ASSERT_NEAR(cJSON_GetObjectItemCaseSensitive(root, "horizon_min")->valuedouble, 120.0, 1e-6);
+  cJSON_Delete(root);
   free(out);
   out = NULL;
 
@@ -526,10 +551,30 @@ static void test_actions_replay_compare(void) {
   st = api_json_replay_compare(ctx, "{\"route\":0,\"duration_min\":60,\"stop\":0,\"count\":450}", &out);
   ASSERT_EQ(st, STATUS_OK);
   ASSERT_NOT_NULL(out);
-  ASSERT_TRUE(strstr(out, "\"has_surge\":true") != NULL);
-  ASSERT_TRUE(strstr(out, "\"surge_count\":450") != NULL);
+  root = cJSON_Parse(out);
+  ASSERT_NOT_NULL(root);
+  ASSERT_EQ(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "has_surge")), 1);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(root, "surge_count")->valueint, 450);
+  ASSERT_NEAR(cJSON_GetObjectItemCaseSensitive(root, "horizon_min")->valuedouble, 60.0, 1e-6);
+  cJSON_Delete(root);
   free(out);
   out = NULL;
+
+  /* Direct app_replay_compare check: returns STATUS_OK for valid duration in minutes. */
+  uint64_t seed = 0;
+  int target_route = -1;
+  int used_spare = 0;
+  double horizon_min = 0.0;
+  SimStats base_stats;
+  SimStats spare_stats;
+  memset(&base_stats, 0, sizeof(base_stats));
+  memset(&spare_stats, 0, sizeof(spare_stats));
+  st = app_replay_compare(ctx, 0, 1, 60.0, 1, 0, 450,
+                          &seed, &target_route, &used_spare,
+                          &base_stats, &spare_stats, &horizon_min);
+  ASSERT_EQ(st, STATUS_OK);
+  ASSERT_EQ(target_route, 0);
+  ASSERT_NEAR(horizon_min, 60.0, 1e-6);
 
   app_destroy(ctx);
   TEST_END("test_actions_replay_compare");
