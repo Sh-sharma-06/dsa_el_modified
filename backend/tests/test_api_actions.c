@@ -155,7 +155,7 @@ static Graph *build_line_graph_fixture(DemandStop stops_out[8]) {
   return g;
 }
 
-static AppCtx *create_fixture_app(int n_buses) {
+static AppCtx *create_fixture_app_with_reserve(int n_buses, int n_reserve, int bus_cap) {
   DemandStop stops[8];
   Graph *g = build_line_graph_fixture(stops);
   if (!g) return NULL;
@@ -177,9 +177,9 @@ static AppCtx *create_fixture_app(int n_buses) {
   scfg.dwell_s = 20.0;
   scfg.per_pax_s = 0.0;
   scfg.travel_noise = 0.0;
-  scfg.bus_capacity = 100;
+  scfg.bus_capacity = bus_cap;
   scfg.n_buses = n_buses;
-  scfg.n_reserve = 0;
+  scfg.n_reserve = n_reserve;
   scfg.apply_traffic = 0;
   scfg.anomaly_detect = 1;
   scfg.warmup_min = 0.0;
@@ -196,6 +196,10 @@ static AppCtx *create_fixture_app(int n_buses) {
     return NULL;
   }
   return ctx;
+}
+
+static AppCtx *create_fixture_app(int n_buses) {
+  return create_fixture_app_with_reserve(n_buses, 0, 100);
 }
 
 /* 1. Scenario rain_on, block_edge by route & leg, geometry_version bump, undo & second undo 409 */
@@ -721,6 +725,116 @@ static void test_actions_linkedlist_route(void) {
   TEST_END("test_actions_linkedlist_route");
 }
 
+static void test_actions_real_acceptance(void) {
+  TEST_START("test_actions_real_acceptance");
+  /* Real backend app with 3 reserve buses and canonical 40-seat capacity. */
+  AppCtx *ctx = create_fixture_app_with_reserve(7, 3, DEFAULT_BUS_CAPACITY);
+  ASSERT_NOT_NULL(ctx);
+
+  const char *c_b1 =
+      "{\"service\":\"Via-C\",\"budget\":1,\"dropoff_mode\":\"none\","
+      "\"stops\":[{\"name\":\"A\",\"waiting\":0},{\"name\":\"C\",\"waiting\":55},{\"name\":\"B\",\"waiting\":500}]}";
+  const char *d_b1 =
+      "{\"service\":\"Via-D\",\"budget\":1,\"dropoff_mode\":\"none\","
+      "\"stops\":[{\"name\":\"A\",\"waiting\":0},{\"name\":\"D\",\"waiting\":42},{\"name\":\"B\",\"waiting\":500}]}";
+  const char *c_b2 =
+      "{\"service\":\"Via-C\",\"budget\":2,\"dropoff_mode\":\"none\","
+      "\"stops\":[{\"name\":\"A\",\"waiting\":0},{\"name\":\"C\",\"waiting\":55},{\"name\":\"B\",\"waiting\":500}]}";
+  const char *d_b2 =
+      "{\"service\":\"Via-D\",\"budget\":2,\"dropoff_mode\":\"none\","
+      "\"stops\":[{\"name\":\"A\",\"waiting\":0},{\"name\":\"D\",\"waiting\":42},{\"name\":\"B\",\"waiting\":500}]}";
+
+  /* --- Budget 1: both serve 40; faster Via-D (20 min < 28 min) wins --- */
+  char *out = NULL;
+  ASSERT_EQ(api_json_dispatch_preview(ctx, c_b1, &out), STATUS_OK);
+  cJSON *rc1 = cJSON_Parse(out);
+  ASSERT_NOT_NULL(rc1);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(rc1, "capacity")->valueint, 40);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(rc1, "required")->valueint, 2);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(rc1, "assigned")->valueint, 1);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(rc1, "available_reserve")->valueint, 3);
+  ASSERT_STR_EQ(cJSON_GetObjectItemCaseSensitive(rc1, "limiting_factor")->valuestring, "budget");
+  cJSON *tc1 = cJSON_GetObjectItemCaseSensitive(rc1, "totals");
+  int c1_served = cJSON_GetObjectItemCaseSensitive(tc1, "picked_up")->valueint;
+  ASSERT_EQ(c1_served, 40);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(tc1, "still_waiting")->valueint, 15);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(tc1, "delivered_to_b")->valueint, 40);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(tc1, "got_off_earlier")->valueint, 0);
+  ASSERT_EQ(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(tc1, "balanced_demand")), 1);
+  ASSERT_EQ(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(tc1, "balanced_riders")), 1);
+  cJSON_Delete(rc1);
+  free(out);
+  out = NULL;
+
+  ASSERT_EQ(api_json_dispatch_preview(ctx, d_b1, &out), STATUS_OK);
+  cJSON *rd1 = cJSON_Parse(out);
+  ASSERT_NOT_NULL(rd1);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(rd1, "required")->valueint, 2);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(rd1, "assigned")->valueint, 1);
+  cJSON *td1 = cJSON_GetObjectItemCaseSensitive(rd1, "totals");
+  int d1_served = cJSON_GetObjectItemCaseSensitive(td1, "picked_up")->valueint;
+  ASSERT_EQ(d1_served, 40);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(td1, "still_waiting")->valueint, 2);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(td1, "delivered_to_b")->valueint, 40);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(td1, "got_off_earlier")->valueint, 0);
+  ASSERT_EQ(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(td1, "balanced_demand")), 1);
+  ASSERT_EQ(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(td1, "balanced_riders")), 1);
+  /* Tie on served (40 == 40) -> faster Via-D (20 min < 28 min) wins. */
+  ASSERT_EQ(c1_served, d1_served);
+  cJSON *d1_bus0_stops = cJSON_GetObjectItemCaseSensitive(
+      cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(rd1, "buses"), 0), "stops");
+  cJSON *d1_stop_d = cJSON_GetArrayItem(d1_bus0_stops, 1);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(d1_stop_d, "boarded")->valueint, 40);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(d1_stop_d, "still_waiting")->valueint, 2);
+  cJSON_Delete(rd1);
+  free(out);
+  out = NULL;
+
+  /* --- Budget 2: Via-C serves 55 (13 more than Via-D's 42) and wins --- */
+  ASSERT_EQ(api_json_dispatch_preview(ctx, c_b2, &out), STATUS_OK);
+  cJSON *rc2 = cJSON_Parse(out);
+  ASSERT_NOT_NULL(rc2);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(rc2, "assigned")->valueint, 2);
+  cJSON *tc2 = cJSON_GetObjectItemCaseSensitive(rc2, "totals");
+  int c2_served = cJSON_GetObjectItemCaseSensitive(tc2, "picked_up")->valueint;
+  ASSERT_EQ(c2_served, 55);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(tc2, "still_waiting")->valueint, 0);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(tc2, "delivered_to_b")->valueint, 55);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(tc2, "got_off_earlier")->valueint, 0);
+  ASSERT_EQ(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(tc2, "balanced_demand")), 1);
+  ASSERT_EQ(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(tc2, "balanced_riders")), 1);
+
+  /* Check sequential per-stop counts: Bus 1 boards 40 leaving 15; Bus 2 boards 15 leaving 0. */
+  cJSON *c2_buses = cJSON_GetObjectItemCaseSensitive(rc2, "buses");
+  ASSERT_EQ(cJSON_GetArraySize(c2_buses), 2);
+  cJSON *b1_stop_c = cJSON_GetArrayItem(
+      cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(c2_buses, 0), "stops"), 1);
+  cJSON *b2_stop_c = cJSON_GetArrayItem(
+      cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(c2_buses, 1), "stops"), 1);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(b1_stop_c, "boarded")->valueint, 40);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(b1_stop_c, "still_waiting")->valueint, 15);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(b2_stop_c, "boarded")->valueint, 15);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(b2_stop_c, "still_waiting")->valueint, 0);
+  cJSON_Delete(rc2);
+  free(out);
+  out = NULL;
+
+  ASSERT_EQ(api_json_dispatch_preview(ctx, d_b2, &out), STATUS_OK);
+  cJSON *rd2 = cJSON_Parse(out);
+  ASSERT_NOT_NULL(rd2);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(rd2, "assigned")->valueint, 2);
+  cJSON *td2 = cJSON_GetObjectItemCaseSensitive(rd2, "totals");
+  int d2_served = cJSON_GetObjectItemCaseSensitive(td2, "picked_up")->valueint;
+  ASSERT_EQ(d2_served, 42);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(td2, "still_waiting")->valueint, 0);
+  ASSERT_EQ(c2_served - d2_served, 13);
+  cJSON_Delete(rd2);
+  free(out);
+
+  app_destroy(ctx);
+  TEST_END("test_actions_real_acceptance");
+}
+
 int main(void) {
   printf("========================================\n");
   printf("Running API Action & Control Unit Tests\n");
@@ -734,6 +848,7 @@ int main(void) {
   RUN_TEST(test_actions_replay_compare);
   RUN_TEST(test_actions_dispatch_preview);
   RUN_TEST(test_actions_linkedlist_route);
+  RUN_TEST(test_actions_real_acceptance);
 
   return test_summary();
 }
