@@ -20,6 +20,11 @@ import {
   type RouteSearchResult,
   type RouteService as Service,
 } from '../lib/routeGraph';
+import {
+  CandidateRouteLegend,
+  routeColorForIndex,
+  type CandidateLegendEntry,
+} from './CandidateRouteLegend';
 import { HowItWorksStrip } from './HowItWorksStrip';
 import '../layoutRedesign.css';
 
@@ -765,14 +770,70 @@ export default function BengaluruRoutes() {
                   }
                 }}
               />
-              {/* Draw order: 1. Original (dashed orange), 2. New optimised (solid blue), 3. Blocked road (thick red on top) */}
+              {/* Draw order: 1. Original (dashed orange), 2. Unselected candidates (blocked dashed), 3. Selected/recommended on top (thick), 4. Blocked road segments */}
               {blocks.length > 0 && showOriginalPath && originalResult && (
                 <Polyline
                   positions={originalResult.route.path}
-                  pathOptions={{ color: '#ea580c', weight: 5, dashArray: '10 8', opacity: 0.9 }}
+                  pathOptions={{ color: '#ea580c', weight: 5, dashArray: '10 8', opacity: 0.7 }}
                 />
               )}
-              {selected && <Polyline positions={selected.path} pathOptions={{ color: '#095db3', weight: 6 }} />}
+              {(() => {
+                const unblockedMap = new Map(selection.ranked.map((r) => [r.result.route, r]));
+                const winnerRoute = selection.winner?.result.route ?? null;
+                const drawItems = options.map((route, idx) => {
+                  const rankedEntry = unblockedMap.get(route);
+                  const blocked = !rankedEntry && blocks.length > 0;
+                  const isSelected = route === selected;
+                  const isRecommended = route === winnerRoute && selection.canDispatch;
+                  return {
+                    idx,
+                    route,
+                    color: routeColorForIndex(idx),
+                    blocked,
+                    isSelected,
+                    isRecommended,
+                  };
+                });
+                // Non-selected first, selected last so it is always brought to the front.
+                const ordered = [
+                  ...drawItems.filter((item) => !item.isSelected),
+                  ...drawItems.filter((item) => item.isSelected),
+                ];
+                return ordered.map((item) => (
+                  <Polyline
+                    key={`cand-${item.idx}-${item.isSelected ? 'sel' : 'bg'}`}
+                    positions={item.route.path}
+                    pathOptions={{
+                      color: item.color,
+                      weight: item.isSelected ? (item.isRecommended ? 7 : 6) : item.blocked ? 3 : 4,
+                      dashArray: item.blocked ? '8 8' : undefined,
+                      opacity: item.isSelected ? 1 : item.blocked ? 0.65 : 0.6,
+                    }}
+                    eventHandlers={{
+                      click: () => {
+                        if (!item.blocked) {
+                          setAlternative(item.route === winnerRoute ? null : item.route);
+                          setPreview(null);
+                        }
+                      },
+                    }}
+                  >
+                    {item.isRecommended && (
+                      <Tooltip sticky>
+                        <strong>Recommended</strong>: {item.route.service}
+                      </Tooltip>
+                    )}
+                    {item.blocked && (
+                      <Tooltip sticky>
+                        <strong>Blocked</strong>: {item.route.service}
+                      </Tooltip>
+                    )}
+                    {!item.isRecommended && !item.blocked && (
+                      <Tooltip sticky>{item.route.service}</Tooltip>
+                    )}
+                  </Polyline>
+                ));
+              })()}
               {blocks.map((b) =>
                 b.segmentPath && b.segmentPath.length >= 2 ? (
                   <Polyline
@@ -811,6 +872,59 @@ export default function BengaluruRoutes() {
               {selected && preview === selected && <BusPreview key={options.indexOf(selected)} path={selected.path} duration={result!.g * 1000} />}
             </MapContainer>
           </div>
+          {options.length > 0 && (() => {
+            const unblockedMap = new Map(selection.ranked.map((r) => [r.result.route, r]));
+            const winnerRoute = selection.winner?.result.route ?? null;
+            const legendEntries: CandidateLegendEntry[] = [
+              ...selection.ranked.map((entry) => {
+                const idx = options.indexOf(entry.result.route);
+                return {
+                  key: String(idx),
+                  route: entry.result.route,
+                  color: routeColorForIndex(idx),
+                  estimatedMin: entry.result.g,
+                  km: entry.result.route.km,
+                  served: entry.served,
+                  waiting: entry.allocation.waiting,
+                  busesToClear: entry.allocation.required,
+                  recommended: selection.canDispatch && entry.result.route === winnerRoute,
+                  blocked: false,
+                  assumedSpeed: fallbackPoints.has(samplePoint(entry.result.route)),
+                };
+              }),
+              ...options
+                .filter((route) => !unblockedMap.has(route) && blocks.length > 0)
+                .map((route) => {
+                  const idx = options.indexOf(route);
+                  const waiting = countRoutePassengers(route.stops, crowd);
+                  return {
+                    key: String(idx),
+                    route,
+                    color: routeColorForIndex(idx),
+                    estimatedMin: null,
+                    km: route.km,
+                    served: 0,
+                    waiting,
+                    busesToClear: busesNeeded(waiting, busCapacity),
+                    recommended: false,
+                    blocked: true,
+                    assumedSpeed: fallbackPoints.has(samplePoint(route)),
+                  };
+                }),
+            ];
+            const selectedKey = selected ? String(options.indexOf(selected)) : null;
+            return (
+              <CandidateRouteLegend
+                entries={legendEntries}
+                selectedKey={selectedKey}
+                onSelect={(entry) => {
+                  if (entry.blocked) return;
+                  setAlternative(entry.route === winnerRoute ? null : entry.route);
+                  setPreview(null);
+                }}
+              />
+            );
+          })()}
         </section>
 
         {/* Right column: Answer hero + 4 tiles + comparison bars + yellow note */}
@@ -1001,8 +1115,13 @@ export default function BengaluruRoutes() {
                     {preview === selected ? 'End bus preview' : 'Simulate bus movement'}
                   </button>
                 </div>
-                <details className="lr-details">
-                  <summary>Stops along selected path ({selected.stops.length})</summary>
+                <details
+                  className="lr-details"
+                  style={{ borderLeft: `4px solid ${routeColorForIndex(options.indexOf(selected))}`, paddingLeft: '0.5rem' }}
+                >
+                  <summary>
+                    Stops along selected path ({selected.stops.length})
+                  </summary>
                   <ol>
                     {selected.stops.map((s, i) => (
                       <li key={i}>{s}</li>
