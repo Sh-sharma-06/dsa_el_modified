@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ApiError, getJson } from '../api/client';
 import { clockHHMM } from '../lib/format';
+import { DEFAULT_BUS_CAPACITY } from '../lib/routeGraph';
 import { useAppState } from '../state/AppState';
 import './enhancements.css';
 import '../layoutRedesign.css';
@@ -45,7 +46,7 @@ export function BusTimeline() {
   // Keep previous values for the same bus while refreshing so the timeline never flashes blank.
   const current = data?.busId === activeBusId ? data.payload : null;
   const capacity =
-    allBuses.find((b) => b.id === activeBusId)?.capacity ?? config?.capacity ?? 60;
+    allBuses.find((b) => b.id === activeBusId)?.capacity ?? config?.capacity ?? DEFAULT_BUS_CAPACITY;
   const totalPaxInSystem =
     allBuses.reduce((sum, b) => sum + b.load, 0) +
     (state?.queues ?? []).reduce((sum, q) => sum + q.waiting, 0);

@@ -9,12 +9,12 @@ describe('assignSpareBuses (1 to 3 spare buses)', () => {
         { id: 1, name: 'South', waiting: 90, freeSeats: 10 },  // gap 80
       ],
       3,
-      60,
+      40,
     );
     expect(steps).toHaveLength(3);
-    expect(steps[0]).toMatchObject({ busNumber: 1, routeName: 'North', extraPickups: 60, gapBefore: 130, gapAfter: 70 });
-    expect(steps[1]).toMatchObject({ busNumber: 2, routeName: 'South', extraPickups: 60, gapBefore: 80, gapAfter: 20 });
-    expect(steps[2]).toMatchObject({ busNumber: 3, routeName: 'North', extraPickups: 60, gapBefore: 70, gapAfter: 10 });
+    expect(steps[0]).toMatchObject({ busNumber: 1, routeName: 'North', extraPickups: 40, gapBefore: 130, gapAfter: 90 });
+    expect(steps[1]).toMatchObject({ busNumber: 2, routeName: 'North', extraPickups: 40, gapBefore: 90, gapAfter: 50 });
+    expect(steps[2]).toMatchObject({ busNumber: 3, routeName: 'South', extraPickups: 40, gapBefore: 80, gapAfter: 40 });
   });
 
   it('stops early when all queues are covered', () => {
@@ -24,7 +24,7 @@ describe('assignSpareBuses (1 to 3 spare buses)', () => {
         { id: 1, name: 'South', waiting: 20, freeSeats: 30 }, // gap 0
       ],
       3,
-      60,
+      40,
     );
     expect(steps).toHaveLength(1);
     expect(steps[0]).toMatchObject({ busNumber: 1, routeName: 'North', extraPickups: 35, gapAfter: 0 });
@@ -32,7 +32,7 @@ describe('assignSpareBuses (1 to 3 spare buses)', () => {
 
   it('clamps spare bus count to 1..3', () => {
     const routes = [{ id: 0, name: 'North', waiting: 500, freeSeats: 0 }];
-    expect(assignSpareBuses(routes, 0, 60)).toHaveLength(1);
-    expect(assignSpareBuses(routes, 5, 60)).toHaveLength(3);
+    expect(assignSpareBuses(routes, 0, 40)).toHaveLength(1);
+    expect(assignSpareBuses(routes, 5, 40)).toHaveLength(3);
   });
 });

@@ -1261,7 +1261,7 @@ void sim_config_default(SimConfig *c) {
     c->arrivals_enabled = 1;
     c->dwell_s = NETWORK_DEFAULT_DWELL_S;
     c->per_pax_s = 1.0;
-    c->bus_capacity = 60;
+    c->bus_capacity = DEFAULT_BUS_CAPACITY;
     c->travel_noise = 0.10;
     c->n_buses = 36;
     c->n_reserve = 0;

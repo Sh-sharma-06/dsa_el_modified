@@ -156,7 +156,7 @@ static void usage(const char *prog) {
         "    --stops N                Number of stops (default: 60)\n"
         "    --routes R               Number of routes (default: 6)\n"
         "    --buses B                Total fleet size (default: 36)\n"
-        "    --capacity C             Bus passenger capacity (default: 60)\n"
+        "    --capacity C             Bus passenger capacity (default: 40)\n"
         "    --reserve K              Reserve depot buses (default: 0)\n"
         "    --policy P               fixed-equal|fixed-prop|greedy-spec|greedy-marginal\n"
         "    --predictor PR           ma|rf|oracle (default: ma)\n"
@@ -1900,7 +1900,7 @@ static int cmd_sim_run(int argc, char **argv) {
     const char *pred_str = "ma";
     double realloc_interval = 30.0;
     double hysteresis = 0.02;
-    int capacity = 60;
+    int capacity = DEFAULT_BUS_CAPACITY;
     int depot_stop = 0;
     int anomaly_mode = 0; /* 0=none, 1=detect, 2=dispatch */
     int ride_pattern = SIM_RIDE_UNIFORM, ride_fixed = 1;
@@ -2401,7 +2401,7 @@ static int cmd_sim_compare(int argc, char **argv) {
     double slice_min = 15.0;
     double realloc_interval = 30.0;
     double hysteresis = 0.02;
-    int capacity = 60;
+    int capacity = DEFAULT_BUS_CAPACITY;
     int depot_stop = 0;
     int anomaly_mode = 0;
     int spacing = SIM_SPACING_BY_TIME;
@@ -2962,11 +2962,11 @@ static int cmd_eval_run(int argc, char **argv) {
     }
 
     if (do_diagnostic) {
-        const int caps[4] = {60, 60, 1000, 1000};
+        const int caps[4] = {DEFAULT_BUS_CAPACITY, DEFAULT_BUS_CAPACITY, 1000, 1000};
         const int traffics[4] = {1, 0, 1, 0};
         const char *vnames[4] = {
-            "cap=60,traffic=1",
-            "cap=60,traffic=0",
+            "cap=40,traffic=1",
+            "cap=40,traffic=0",
             "cap=1000,traffic=1",
             "cap=1000,traffic=0"
         };
@@ -3675,7 +3675,7 @@ static int run_anomaly_sim(NetworkModel *net, uint64_t seed, double threshold, d
     scfg.arrivals_enabled = 1;
     scfg.dwell_s = 20.0;
     scfg.per_pax_s = 1.0;
-    scfg.bus_capacity = 60;
+    scfg.bus_capacity = DEFAULT_BUS_CAPACITY;
     scfg.travel_noise = 0.10;
     scfg.n_buses = 36;
     scfg.n_reserve = 0;

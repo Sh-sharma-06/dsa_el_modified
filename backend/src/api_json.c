@@ -202,6 +202,7 @@ Status api_json_config(const AppCtx *ctx, char **out) {
     cJSON_AddNumberToObject(root, "routes", (double)network_route_count(net));
     cJSON_AddNumberToObject(root, "buses", (double)opt->n_buses);
     cJSON_AddNumberToObject(root, "reserve", (double)opt->n_reserve);
+    cJSON_AddNumberToObject(root, "capacity", (double)sc->bus_capacity);
     cJSON_AddNumberToObject(root, "seed", (double)opt->seed);
     cJSON_AddNumberToObject(root, "start_min", sc->start_min);
     cJSON_AddNumberToObject(root, "end_min", sc->end_min);

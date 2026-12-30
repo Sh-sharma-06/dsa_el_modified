@@ -12,6 +12,7 @@ import type {
 } from '../api/types';
 import { clockHHMM, parseClockHHMM, stackTopFirst } from '../lib/format';
 import { SpareBusRecommendation } from './SpareBusRecommendation';
+import { DEFAULT_BUS_CAPACITY } from '../lib/routeGraph';
 import { useAppState } from '../state/AppState';
 
 const SPEED_CHOICES = [1, 10, 60, 300, 600] as const;
@@ -598,7 +599,7 @@ export function ControlPanel({
           <table className="data-table"><thead><tr>{['Scenario','Get off','Can board','Onboard after boarding'].map(h=><th key={h}>{h}</th>)}</tr></thead>
           <tbody>{[['Best · 80% get off',Math.round(scenarioVehicle.load*0.8)],['Worst · 1 gets off',1],['Worst · 2 get off',2]].map(([label,count])=>{
             const off=Math.min(scenarioVehicle.load,Number(count)),remaining=scenarioVehicle.load-off;
-            const board=Math.min(waiting,Math.max(0,(scenarioVehicle.capacity??config?.capacity??60)-remaining));
+            const board=Math.min(waiting,Math.max(0,(scenarioVehicle.capacity??config?.capacity??DEFAULT_BUS_CAPACITY)-remaining));
             return <tr key={label}><th>{label}</th><td>{off}</td><td>{board}</td><td>{remaining+board}</td></tr>;
           })}</tbody></table>
         </>:<p>Waiting for a running bus with an assigned route.</p>}

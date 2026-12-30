@@ -189,7 +189,7 @@ Status eval_compute_prop_weights(const NetworkModel *net, const DemandPredictor 
  * @param n_buses Total fleet size (e.g. 36).
  * @param realloc_interval_min Reallocation interval in minutes (e.g. 30.0).
  * @param realloc_hysteresis Reallocation hysteresis threshold (e.g. 0.02).
- * @param bus_capacity Bus capacity in passengers (e.g. 60).
+ * @param bus_capacity Bus capacity in passengers (e.g. 40).
  * @param apply_traffic Whether diurnal traffic factors are applied (1 or 0).
  * @param out_stats Output SimStats pointer (non-NULL).
  * @return STATUS_OK on success, or error status on invalid input/state.

@@ -6,7 +6,7 @@
 
 void drill_config_default(DrillConfig *c) {
     if (c) *c = (DrillConfig){.seed=42, .start_min=480, .horizon_min=240,
-        .step_min=0.1, .capacity=60, .dwell_s=20, .per_pax_s=1,
+        .step_min=0.1, .capacity=DEFAULT_BUS_CAPACITY, .dwell_s=20, .per_pax_s=1,
         .ride_pattern=SIM_RIDE_UNIFORM, .ride_fixed=1, .day_type=DAY_WEEKDAY};
 }
 

@@ -1,3 +1,4 @@
+import { DEFAULT_BUS_CAPACITY } from '../lib/routeGraph';
 import { useAppState } from '../state/AppState';
 import { HowItWorksStrip } from './HowItWorksStrip';
 import '../layoutRedesign.css';
@@ -34,7 +35,7 @@ export function FleetTiles() {
   const waitingTotal = (state?.queues ?? []).reduce((sum, q) => sum + q.waiting, 0);
   const freeSeats = buses
     .filter((b) => b.state === 'running')
-    .reduce((sum, b) => sum + Math.max(0, (b.capacity ?? config?.capacity ?? 60) - b.load), 0);
+    .reduce((sum, b) => sum + Math.max(0, (b.capacity ?? config?.capacity ?? DEFAULT_BUS_CAPACITY) - b.load), 0);
 
   return (
     <section className="lr-card" aria-label="Fleet summary metrics">

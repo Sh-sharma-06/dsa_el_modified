@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { DEFAULT_BUS_CAPACITY } from '../lib/routeGraph';
 import { assignSpareBuses } from '../lib/multiDispatch';
 import { useAppState } from '../state/AppState';
 import '../layoutRedesign.css';
@@ -7,7 +8,7 @@ import '../layoutRedesign.css';
 export function MultiBusAssignment() {
   const { state, routes, config } = useAppState();
   const [spareCount, setSpareCount] = useState<number>(2);
-  const capacity = config?.capacity ?? 60;
+  const capacity = config?.capacity ?? DEFAULT_BUS_CAPACITY;
 
   const snapshots = useMemo(() => {
     const queues = new Map(state?.queues.map((q) => [q.stop, q.waiting]));

@@ -5,7 +5,9 @@ import type { LatLngTuple } from 'leaflet';
 import { BACKEND_START_COMMAND, isBackendOfflineError, parseJsonSafe } from '../api/client';
 import {
   busesNeeded,
+  computeBusAllocation,
   countRoutePassengers,
+  DEFAULT_BUS_CAPACITY,
   dist,
   rankServiceRoutes,
   roadDistance,
@@ -40,7 +42,7 @@ const PLANNER_HOW_STEPS = [
   {
     tag: 'OUTPUT' as const,
     title: 'Recommended service & buses',
-    body: 'Shows the winning path, 60-seat bus trips needed, estimated time, and any waiting riders left off-route.',
+    body: 'Shows the winning path, bus trips needed (backend seat capacity), estimated time, and any waiting riders left off-route.',
   },
 ];
 
@@ -168,6 +170,37 @@ export default function BengaluruRoutes() {
   const [period, setPeriod] = useState('morning');
   const [showLabels, setShowLabels] = useState(false);
   const [showOriginalPath, setShowOriginalPath] = useState(true);
+  const [busCapacity, setBusCapacity] = useState<number>(DEFAULT_BUS_CAPACITY);
+  const [availableReserve, setAvailableReserve] = useState<number | null>(null);
+  const [busBudget, setBusBudget] = useState<number>(1);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/config', { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg: { capacity?: number } | null) => {
+        if (cfg && typeof cfg.capacity === 'number' && cfg.capacity > 0) {
+          setBusCapacity(Math.floor(cfg.capacity));
+        }
+      })
+      .catch(() => {
+        // Keep canonical DEFAULT_BUS_CAPACITY when backend is offline.
+      });
+    fetch('/api/state', { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((st: { buses?: Array<{ state: string; pending_route?: number }> } | null) => {
+        if (st && Array.isArray(st.buses)) {
+          const reserve = st.buses.filter(
+            (b) => b.state === 'reserve' && (b.pending_route === undefined || b.pending_route < 0),
+          ).length;
+          setAvailableReserve(reserve);
+        }
+      })
+      .catch(() => {
+        setAvailableReserve(null);
+      });
+    return () => controller.abort();
+  }, []);
 
   function reset() {
     setBlocks([]);
@@ -520,6 +553,16 @@ export default function BengaluruRoutes() {
                 onChange={(e) => setCrowd({ ...crowd, [pickup]: +e.target.value })}
               />
             </label>
+            <label className="lr-field">
+              Bus budget (max buses to send)
+              <input
+                type="number"
+                min="1"
+                max="50"
+                value={busBudget}
+                onChange={(e) => setBusBudget(Math.max(1, Math.min(50, Math.floor(Number(e.target.value) || 1))))}
+              />
+            </label>
           </section>
 
           <section className="lr-card">
@@ -725,7 +768,9 @@ export default function BengaluruRoutes() {
 
         {/* Right column: Answer hero + 4 tiles + comparison bars + yellow note */}
         <aside className="lr-col-answer" aria-label="Recommended service" aria-live="polite">
-          {selected && result ? (
+          {selected && result ? (() => {
+            const allocation = computeBusAllocation(result.people, busCapacity, busBudget, availableReserve);
+            return (
             <>
               <section className="lr-hero lr-hero--blue">
                 <div className="lr-hero-eyebrow">
@@ -737,19 +782,23 @@ export default function BengaluruRoutes() {
                 </div>
                 <h2>{selected.service}</h2>
                 <p>
-                  {result.people} passengers · {busesNeeded(result.people)} buses (60 seats). {reasonSentence}
+                  {result.people} passengers · {allocation.summaryText}
+                  {allocation.waiting > 0
+                    ? ` (${allocation.waiting} waiting: ${allocation.boarded} board, ${allocation.remaining} remain)`
+                    : ''}
+                  . Limiting factor: {allocation.limitingFactor}. {reasonSentence}
                 </p>
               </section>
 
               <section className="lr-card">
                 <div className="lr-tiles">
                   <div className="lr-tile">
-                    <div className="lr-tile-value">{result.people}</div>
-                    <div className="lr-tile-label">{mode === 'scenario' ? 'Passengers (simulated demand)' : 'Passengers'}</div>
+                    <div className="lr-tile-value">{allocation.boarded}</div>
+                    <div className="lr-tile-label">{mode === 'scenario' ? 'Boarded (simulated demand)' : 'Boarded'}</div>
                   </div>
                   <div className="lr-tile">
-                    <div className="lr-tile-value">{busesNeeded(result.people)}</div>
-                    <div className="lr-tile-label">Bus trips (60 seats)</div>
+                    <div className="lr-tile-value">{busesNeeded(result.people, busCapacity)}</div>
+                    <div className="lr-tile-label">Buses required ({busCapacity} seats)</div>
                   </div>
                   <div className="lr-tile">
                     <div className="lr-tile-value">{result.g.toFixed(1)}</div>
@@ -762,8 +811,11 @@ export default function BengaluruRoutes() {
                 </div>
                 <p className="lr-help" style={{ marginTop: '0.55rem', marginBottom: 0 }}>
                   {usedFallbackSpeed
-                    ? `Assumed ${FALLBACK_SPEED_KMH} km/h (estimated, no live traffic). Each bus starts empty with 60 seats heading to ${to}.`
-                    : `Estimated from TomTom midpoint speed of ${effectiveSpeeds.get(samplePoint(selected))} km/h. Each bus starts empty with 60 seats heading to ${to}.`}
+                    ? `Assumed ${FALLBACK_SPEED_KMH} km/h (estimated, no live traffic). Each bus starts empty with ${busCapacity} seats heading to ${to}.`
+                    : `Estimated from TomTom midpoint speed of ${effectiveSpeeds.get(samplePoint(selected))} km/h. Each bus starts empty with ${busCapacity} seats heading to ${to}.`}
+                </p>
+                <p className="lr-help" data-testid="bus-allocation-summary" style={{ marginTop: '0.35rem', marginBottom: 0 }}>
+                  <strong>{allocation.assigned} assigned</strong> ({allocation.summaryText}) · Limiting factor: <strong>{allocation.limitingFactor}</strong>
                 </p>
               </section>
 
@@ -910,7 +962,8 @@ export default function BengaluruRoutes() {
                 </p>
               </section>
             </>
-          ) : (
+            );
+          })() : (
             <section className="lr-hero lr-hero--neutral" role="status">
               <div className="lr-hero-eyebrow">{!traffic ? 'Checking traffic' : 'No eligible service'}</div>
               <h2>

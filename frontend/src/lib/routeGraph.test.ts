@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildServiceGraph,
   busesNeeded,
+  computeBusAllocation,
   countRoutePassengers,
   dist,
   isSegmentBlocked,
@@ -54,14 +55,59 @@ describe('crowd planner routeGraph & A* search', () => {
     [origin, [12.968, 77.59], dest],
   );
 
-  it('calculates bus count accurately (141 passengers = 3 buses of 60 seats)', () => {
-    expect(busesNeeded(141, 60)).toBe(3);
-    expect(busesNeeded(120, 60)).toBe(2);
-    expect(busesNeeded(121, 60)).toBe(3);
-    expect(busesNeeded(60, 60)).toBe(1);
-    expect(busesNeeded(1, 60)).toBe(1);
-    expect(busesNeeded(0, 60)).toBe(0);
-    expect(busesNeeded(141)).toBe(3);
+  it('calculates bus count accurately for 40 seats', () => {
+    expect(busesNeeded(95, 40)).toBe(3);
+    expect(busesNeeded(80, 40)).toBe(2);
+    expect(busesNeeded(81, 40)).toBe(3);
+    expect(busesNeeded(40, 40)).toBe(1);
+    expect(busesNeeded(1, 40)).toBe(1);
+    expect(busesNeeded(0, 40)).toBe(0);
+    expect(busesNeeded(95)).toBe(3);
+  });
+
+  it('computes required, budget, assigned and limiting factor', () => {
+    const fleetLimited = computeBusAllocation(95, 40, 2, 1);
+    expect(fleetLimited).toMatchObject({
+      required: 3,
+      budget: 2,
+      availableReserve: 1,
+      assigned: 1,
+      boarded: 40,
+      remaining: 55,
+      limitingFactor: 'fleet',
+      summaryText: '3 buses required · 2 allowed · 1 available to dispatch',
+    });
+
+    const budgetLimited = computeBusAllocation(95, 40, 2, 5);
+    expect(budgetLimited).toMatchObject({
+      required: 3,
+      budget: 2,
+      assigned: 2,
+      boarded: 80,
+      remaining: 15,
+      limitingFactor: 'budget',
+    });
+
+    const offline = computeBusAllocation(95, 40, 2, null);
+    expect(offline).toMatchObject({
+      required: 3,
+      budget: 2,
+      availableReserve: null,
+      assigned: 2,
+      boarded: 80,
+      remaining: 15,
+      limitingFactor: 'budget',
+      summaryText: '3 buses required · 2 allowed · fleet availability unknown',
+    });
+
+    const capacityOnly = computeBusAllocation(40, 40, 2, 3);
+    expect(capacityOnly).toMatchObject({
+      required: 1,
+      assigned: 1,
+      boarded: 40,
+      remaining: 0,
+      limitingFactor: 'capacity',
+    });
   });
 
   it('ranks paths by waiting passengers first, then shortest estimated driving time', () => {

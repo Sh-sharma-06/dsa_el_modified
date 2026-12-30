@@ -267,13 +267,13 @@ export function AppStateProvider({
       tasks.push(
         getJson<ConfigResponse>('/api/config')
           .then(async (cfg) => {
-            // Current servers expose the shared fleet capacity in bus detail.
+            // Current servers expose the shared fleet capacity in /api/config or bus detail.
             if (cfg.capacity === undefined && cfg.deadhead !== undefined && cfg.buses > 0) {
               const detail = await getJson<{capacity:number}>('/api/bus/0').catch(() => null);
               if (detail && detail.capacity > 0) cfg = {...cfg,capacity:detail.capacity};
             } else if (cfg.capacity === undefined && cfg.deadhead === undefined && cfg.nowcast === undefined) {
-              // The original T9 server uses a fixed 60-seat fleet.
-              cfg = {...cfg,capacity:60};
+              // Legacy server fallback uses the canonical 40-seat fleet capacity.
+              cfg = {...cfg,capacity:40};
             }
             if (!mountedRef.current) return;
             configLoadedRef.current = true;

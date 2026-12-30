@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { postJson } from '../api/client';
 import type { OptimizeResponse } from '../api/types';
+import { DEFAULT_BUS_CAPACITY } from '../lib/routeGraph';
 import { useAppState } from '../state/AppState';
 import './enhancements.css';
 import '../layoutRedesign.css';
@@ -15,12 +16,12 @@ export function SpareBusRecommendation() {
   const spare = state?.buses.find(bus => bus.state === 'reserve' && bus.pending_route < 0);
   const queues = new Map(state?.queues.map(queue => [queue.stop, queue.waiting]));
   const maxWaitByRoute = new Map((metrics?.routes ?? []).map(r => [r.route, (r.max_wait_s ?? 0) / 60]));
-  const capacity = spare?.capacity ?? config?.capacity ?? 60;
+  const capacity = spare?.capacity ?? config?.capacity ?? DEFAULT_BUS_CAPACITY;
   const candidates = (routes?.routes ?? []).map(route => {
     const pickups = [...new Set(route.stops)].filter(stop => (queues.get(stop) ?? 0) > 0);
     const waiting = pickups.reduce((sum, stop) => sum + (queues.get(stop) ?? 0), 0);
     const seats = (state?.buses ?? []).filter(bus => bus.state === 'running' && bus.route === route.id)
-      .reduce((sum,bus) => sum + Math.max(0,(bus.capacity ?? config?.capacity ?? 60)-bus.load),0);
+      .reduce((sum,bus) => sum + Math.max(0,(bus.capacity ?? config?.capacity ?? DEFAULT_BUS_CAPACITY)-bus.load),0);
     const maxWaitMin = maxWaitByRoute.get(route.id) ?? 0;
     const overMaxWait = waiting > 0 && maxWaitMin > MAX_WAIT_THRESHOLD_MIN;
     return {route, pickups, waiting, seats, maxWaitMin, overMaxWait, gain: Math.min(capacity, Math.max(0, waiting-seats))};
@@ -125,7 +126,7 @@ export function SpareBusRecommendation() {
       }, Infinity);
       if (bestTripS <= maxEtaS) {
         nearbyBuses += 1;
-        nearbySeats += Math.max(0, (bus.capacity ?? config?.capacity ?? 60) - bus.load);
+        nearbySeats += Math.max(0, (bus.capacity ?? config?.capacity ?? DEFAULT_BUS_CAPACITY) - bus.load);
       }
     }
     return {

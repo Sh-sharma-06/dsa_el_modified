@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ApiError, postJson } from '../api/client';
 import { minutesLabel } from '../lib/format';
+import { DEFAULT_BUS_CAPACITY } from '../lib/routeGraph';
 import { useAppState } from '../state/AppState';
 import type { DemoSurgeInfo } from './DemoModeButton';
 import './enhancements.css';
@@ -38,7 +39,7 @@ export function DispatchReplay({ demoSurge = null }: { demoSurge?: DemoSurgeInfo
     const routeList = routes?.routes ?? [];
     if (!routeList.length) return 0;
     const queues = new Map(state?.queues.map((q) => [q.stop, q.waiting]));
-    const cap = config?.capacity ?? 60;
+    const cap = config?.capacity ?? DEFAULT_BUS_CAPACITY;
     let bestId = routeList[0].id;
     let bestGain = -1;
     for (const route of routeList) {

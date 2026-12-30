@@ -28,6 +28,7 @@ import {
   metricValue,
   recommendFor,
 } from '../lib/crowd';
+import { DEFAULT_BUS_CAPACITY } from '../lib/routeGraph';
 import { useAppState } from '../state/AppState';
 import { ErrorToast } from './CrowdShared';
 import './crowd.css';
@@ -342,7 +343,7 @@ export function DrillResults({
 
 /** Crowd evacuation drill lab for testing fleet requirements under varying ride patterns. */
 export function CrowdLab({ initialStop }: { initialStop?: number }) {
-  const { stops, state, crowdStopIdx, setCrowdStopIdx, pollStateNow } = useAppState();
+  const { stops, state, config, crowdStopIdx, setCrowdStopIdx, pollStateNow } = useAppState();
   const [localChosen, setLocalChosen] = useState<number | undefined>(initialStop);
 
   const defaultStop = (stops.find((s) => s.type === 'hub') ?? stops[0])?.idx;
@@ -350,7 +351,7 @@ export function CrowdLab({ initialStop }: { initialStop?: number }) {
 
   const [scope, setScope] = useState<DrillRequest['scope']>('stop');
   const [count, setCount] = useState<number>(300);
-  const [capacity, setCapacity] = useState<number>(60);
+  const [capacity, setCapacity] = useState<number>(config?.capacity ?? DEFAULT_BUS_CAPACITY);
   const [maxBuses, setMaxBuses] = useState<number>(8);
   const [targetMin, setTargetMin] = useState<number>(30);
   const [selectedPatterns, setSelectedPatterns] = useState<Pattern[]>([

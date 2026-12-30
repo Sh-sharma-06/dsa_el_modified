@@ -50,7 +50,78 @@ export interface ServiceGraph {
 }
 
 const CLOSURE_RADIUS_KM = 0.025;
-export const DEFAULT_BUS_CAPACITY = 60;
+export const DEFAULT_BUS_CAPACITY = 40;
+
+export type LimitingFactor = 'capacity' | 'budget' | 'fleet';
+
+export interface BusAllocation {
+  waiting: number;
+  capacity: number;
+  required: number;
+  budget: number;
+  /** Available reserve buses from backend, or null when backend is offline. */
+  availableReserve: number | null;
+  assigned: number;
+  boarded: number;
+  remaining: number;
+  limitingFactor: LimitingFactor;
+  summaryText: string;
+}
+
+/**
+ * Computes the three separate bus numbers and the limiting factor:
+ *   required = ceil(waiting / capacity)
+ *   budget   = user's max buses to send
+ *   assigned = min(required, budget, availableReserve) [or min(required, budget) if offline]
+ */
+export function computeBusAllocation(
+  waiting: number,
+  capacity: number,
+  budget: number,
+  availableReserve: number | null,
+): BusAllocation {
+  const safeWaiting = Math.max(0, Math.floor(waiting));
+  const safeCap = Math.max(1, Math.floor(capacity || DEFAULT_BUS_CAPACITY));
+  const safeBudget = Math.max(0, Math.floor(budget));
+  const required = safeWaiting > 0 ? Math.ceil(safeWaiting / safeCap) : 0;
+  const knownReserve =
+    availableReserve === null || !Number.isFinite(availableReserve)
+      ? null
+      : Math.max(0, Math.floor(availableReserve));
+  const assigned =
+    knownReserve === null
+      ? Math.min(required, safeBudget)
+      : Math.min(required, safeBudget, knownReserve);
+  const boarded = Math.min(safeWaiting, assigned * safeCap);
+  const remaining = Math.max(0, safeWaiting - boarded);
+
+  let limitingFactor: LimitingFactor = 'capacity';
+  if (knownReserve !== null && knownReserve < required && knownReserve <= safeBudget) {
+    limitingFactor = 'fleet';
+  } else if (safeBudget < required) {
+    limitingFactor = 'budget';
+  }
+
+  const reqLabel = `${required} ${required === 1 ? 'bus' : 'buses'} required`;
+  const budLabel = `${safeBudget} allowed`;
+  const fleetLabel =
+    knownReserve === null
+      ? 'fleet availability unknown'
+      : `${knownReserve} available to dispatch`;
+
+  return {
+    waiting: safeWaiting,
+    capacity: safeCap,
+    required,
+    budget: safeBudget,
+    availableReserve: knownReserve,
+    assigned,
+    boarded,
+    remaining,
+    limitingFactor,
+    summaryText: `${reqLabel} · ${budLabel} · ${fleetLabel}`,
+  };
+}
 
 /** Local tangent-plane projection in kilometres for Bengaluru. */
 export function xy(p: LatLngTuple): LatLngTuple {

@@ -1,3 +1,5 @@
+import { DEFAULT_BUS_CAPACITY } from './routeGraph';
+
 export interface RouteDemandSnapshot {
   id: number;
   name: string;
@@ -22,7 +24,7 @@ export interface MultiBusStep {
 export function assignSpareBuses(
   routes: readonly RouteDemandSnapshot[],
   spareCount: number,
-  capacity: number = 60,
+  capacity: number = DEFAULT_BUS_CAPACITY,
 ): MultiBusStep[] {
   const count = Math.max(1, Math.min(3, Math.floor(spareCount)));
   const cap = Math.max(1, capacity);
