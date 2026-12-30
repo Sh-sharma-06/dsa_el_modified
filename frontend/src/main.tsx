@@ -9,6 +9,10 @@ import { BunchingAlert } from './components/BunchingAlert';
 import { BusTimeline } from './components/BusTimeline';
 import { ControlPanel } from './components/ControlPanel';
 import { DemoModeButton, type DemoSurgeInfo } from './components/DemoModeButton';
+import {
+  DispatchPlanPreview,
+  type AppliedDispatchPlan,
+} from './components/DispatchPlanPreview';
 import { DispatchReplay } from './components/DispatchReplay';
 import { DsView } from './components/DsView';
 import { FleetEvalInsights } from './components/FleetEvalInsights';
@@ -21,7 +25,15 @@ import { PassengerCsvImport } from './components/PassengerCsvImport';
 import { SpareBusRecommendation } from './components/SpareBusRecommendation';
 import { AppStateProvider, useAppState } from './state/AppState';
 
-function FleetWorkspace() {
+function FleetWorkspace({
+  appliedPlan,
+  plannerFingerprint,
+  onClearPlan,
+}: {
+  appliedPlan: AppliedDispatchPlan | null;
+  plannerFingerprint: string;
+  onClearPlan: () => void;
+}) {
   const { blockDialogEdge, closeBlockDialog } = useAppState();
   const [routeFilter, setRouteFilter] = useState<number | null>(null);
   const [demoSurge, setDemoSurge] = useState<DemoSurgeInfo | null>(null);
@@ -65,6 +77,11 @@ function FleetWorkspace() {
         </aside>
 
         <div className="lr-below">
+          <DispatchPlanPreview
+            plan={appliedPlan}
+            currentFingerprint={plannerFingerprint}
+            onClear={onClearPlan}
+          />
           <DispatchReplay demoSurge={demoSurge} />
           <BusTimeline />
           <FleetEvalInsights />
@@ -82,6 +99,8 @@ function FleetWorkspace() {
 
 function Workspace() {
   const [tab, setTab] = useState<'crowd' | 'fleet' | 'ds'>('crowd');
+  const [appliedPlan, setAppliedPlan] = useState<AppliedDispatchPlan | null>(null);
+  const [plannerFingerprint, setPlannerFingerprint] = useState<string>('');
   return (
     <>
       <header className="lr-header">
@@ -105,12 +124,22 @@ function Workspace() {
         </nav>
       </header>
       <div hidden={tab !== 'crowd'}>
-        <BengaluruRoutes />
+        <BengaluruRoutes
+          onApplyPlan={(plan) => {
+            setAppliedPlan(plan);
+            setTab('fleet');
+          }}
+          onFingerprintChange={setPlannerFingerprint}
+        />
         <PassengerCsvImport />
       </div>
       {tab === 'fleet' && (
         <AppStateProvider>
-          <FleetWorkspace />
+          <FleetWorkspace
+            appliedPlan={appliedPlan}
+            plannerFingerprint={plannerFingerprint}
+            onClearPlan={() => setAppliedPlan(null)}
+          />
         </AppStateProvider>
       )}
       {tab === 'ds' && (

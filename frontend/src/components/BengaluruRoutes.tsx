@@ -21,6 +21,12 @@ import {
   type RouteService as Service,
 } from '../lib/routeGraph';
 import {
+  DROPOFF_LABELS,
+  type AppliedDispatchPlan,
+  type DispatchPreviewResponse,
+  type DropoffMode,
+} from './DispatchPlanPreview';
+import {
   CandidateRouteLegend,
   routeColorForIndex,
   type CandidateLegendEntry,
@@ -161,7 +167,13 @@ function useTraffic(pointsKey: string) {
   return snapshot?.key === pointsKey ? snapshot : null;
 }
 
-export default function BengaluruRoutes() {
+export default function BengaluruRoutes({
+  onApplyPlan,
+  onFingerprintChange,
+}: {
+  onApplyPlan?: (plan: AppliedDispatchPlan) => void;
+  onFingerprintChange?: (fingerprint: string) => void;
+} = {}) {
   const [services, setServices] = useState<Service[]>([]);
   const [error, setError] = useState('');
   const [origin, setOrigin] = useState('');
@@ -182,6 +194,9 @@ export default function BengaluruRoutes() {
   const [busBudget, setBusBudget] = useState<number>(1);
   const [stopWaitMin, setStopWaitMin] = useState<Record<string, number>>({});
   const [longWaitPriority, setLongWaitPriority] = useState<boolean>(false);
+  const [dropoffMode, setDropoffMode] = useState<DropoffMode>('pct80');
+  const [applyBusy, setApplyBusy] = useState<boolean>(false);
+  const [applyError, setApplyError] = useState<string>('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -372,6 +387,67 @@ export default function BengaluruRoutes() {
     ? ranked.find((entry) => entry.route === alternative) ?? best ?? undefined
     : undefined;
   const selected = result?.route;
+  const currentFingerprint = JSON.stringify({
+    from,
+    to,
+    service: selected?.service ?? '',
+    budget: busBudget,
+    dropoffMode,
+    crowd,
+    blocks: blocks.map((b) => [b.label, b.point[0].toFixed(5), b.point[1].toFixed(5)]),
+  });
+  useEffect(() => {
+    onFingerprintChange?.(currentFingerprint);
+  }, [currentFingerprint, onFingerprintChange]);
+
+  async function applyPlanToFleet() {
+    if (!selected || !from || !to) return;
+    setApplyBusy(true);
+    setApplyError('');
+    try {
+      const stopPayloads = selected.stops.map((name, idx) => ({
+        name,
+        waiting: idx < selected.stops.length - 1 ? Math.max(0, Math.floor(crowd[name] || 0)) : 0,
+      }));
+      const res = await fetch('/api/dispatch/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          service: selected.service,
+          stops: stopPayloads,
+          budget: busBudget,
+          capacity: busCapacity,
+          dropoff_mode: dropoffMode,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await parseJsonSafe(res).catch(() => null)) as { error?: { message?: string } } | null;
+        throw new Error(err?.error?.message || `Dispatch preview failed (${res.status})`);
+      }
+      const preview = (await parseJsonSafe(res)) as DispatchPreviewResponse;
+      onApplyPlan?.({
+        fingerprint: currentFingerprint,
+        service: selected.service,
+        from,
+        to,
+        stops: stopPayloads,
+        budget: busBudget,
+        capacity: busCapacity,
+        dropoffMode,
+        preview,
+      });
+    } catch (e: unknown) {
+      setApplyError(
+        isBackendOfflineError(e)
+          ? `Backend offline. Start it with: ${BACKEND_START_COMMAND}`
+          : e instanceof Error
+            ? e.message
+            : 'Could not compute dispatch preview.',
+      );
+    } finally {
+      setApplyBusy(false);
+    }
+  }
   const usedFallbackSpeed = selected ? fallbackPoints.has(samplePoint(selected)) : false;
   const stops = [...new Set(options.flatMap((r) => r.stops.slice(0, -1)))].filter((s) => s !== to).sort();
   const missed = stops.filter((name) => (crowd[name] || 0) > 0 && !selected?.stops.includes(name));
@@ -1106,15 +1182,41 @@ export default function BengaluruRoutes() {
                     ))}
                   </select>
                 </label>
-                <div className="lr-btn-row">
+                <div className="lr-btn-row" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <label className="lr-field" style={{ margin: 0, flex: '1 1 180px' }}>
+                    Drop-off assumption
+                    <select
+                      value={dropoffMode}
+                      onChange={(e) => setDropoffMode(e.target.value as DropoffMode)}
+                    >
+                      {(Object.keys(DROPOFF_LABELS) as DropoffMode[]).map((key) => (
+                        <option key={key} value={key}>
+                          {DROPOFF_LABELS[key]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <button
                     type="button"
                     className="lr-btn lr-btn--primary"
+                    disabled={applyBusy || !selection.canDispatch}
+                    onClick={() => void applyPlanToFleet()}
+                  >
+                    {applyBusy ? 'Applying…' : 'Apply this plan to fleet'}
+                  </button>
+                  <button
+                    type="button"
+                    className="lr-btn"
                     onClick={() => setPreview(preview === selected ? null : selected)}
                   >
                     {preview === selected ? 'End bus preview' : 'Simulate bus movement'}
                   </button>
                 </div>
+                {applyError && (
+                  <p className="lr-error-line" role="alert" style={{ marginTop: '0.4rem' }}>
+                    {applyError}
+                  </p>
+                )}
                 <details
                   className="lr-details"
                   style={{ borderLeft: `4px solid ${routeColorForIndex(options.indexOf(selected))}`, paddingLeft: '0.5rem' }}

@@ -580,6 +580,66 @@ static void test_actions_replay_compare(void) {
   TEST_END("test_actions_replay_compare");
 }
 
+static void test_actions_dispatch_preview(void) {
+  TEST_START("test_actions_dispatch_preview");
+
+  /* Exact check: 30 onboard, 25 waiting, capacity 40. */
+  int off = 0, board = 0, leaving = 0, still = 0;
+  dispatch_step_stop(30, 25, 40, "pct80", 0, 0, &off, &board, &leaving, &still);
+  ASSERT_EQ(off, 24);
+  ASSERT_EQ(board, 25);
+  ASSERT_EQ(leaving, 31);
+  ASSERT_EQ(still, 0);
+
+  dispatch_step_stop(30, 25, 40, "fixed2", 0, 0, &off, &board, &leaving, &still);
+  ASSERT_EQ(off, 2);
+  ASSERT_EQ(board, 12);
+  ASSERT_EQ(leaving, 40);
+  ASSERT_EQ(still, 13);
+
+  dispatch_step_stop(30, 25, 40, "fixed1", 0, 0, &off, &board, &leaving, &still);
+  ASSERT_EQ(off, 1);
+  ASSERT_EQ(board, 11);
+  ASSERT_EQ(leaving, 40);
+  ASSERT_EQ(still, 14);
+
+  /* End-to-end API preview: buses run sequentially, totals balance, live sim unchanged. */
+  AppCtx *ctx = create_fixture_app(4);
+  ASSERT_NOT_NULL(ctx);
+
+  const char *payload =
+      "{\"service\":\"Via-C\",\"budget\":2,\"capacity\":40,\"dropoff_mode\":\"fixed2\","
+      "\"stops\":[{\"name\":\"A\",\"waiting\":30},{\"name\":\"C\",\"waiting\":25},{\"name\":\"B\",\"waiting\":999}]}";
+  char *out = NULL;
+  Status st = api_json_dispatch_preview(ctx, payload, &out);
+  ASSERT_EQ(st, STATUS_OK);
+  ASSERT_NOT_NULL(out);
+
+  cJSON *root = cJSON_Parse(out);
+  ASSERT_NOT_NULL(root);
+  ASSERT_EQ(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "simulated_preview")), 1);
+  ASSERT_STR_EQ(cJSON_GetObjectItemCaseSensitive(root, "destination")->valuestring, "B");
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(root, "capacity")->valueint, 40);
+
+  cJSON *totals = cJSON_GetObjectItemCaseSensitive(root, "totals");
+  ASSERT_NOT_NULL(totals);
+  int waiting = cJSON_GetObjectItemCaseSensitive(totals, "waiting")->valueint;
+  int picked_up = cJSON_GetObjectItemCaseSensitive(totals, "picked_up")->valueint;
+  int delivered = cJSON_GetObjectItemCaseSensitive(totals, "delivered_to_b")->valueint;
+  int earlier = cJSON_GetObjectItemCaseSensitive(totals, "got_off_earlier")->valueint;
+  int still_waiting = cJSON_GetObjectItemCaseSensitive(totals, "still_waiting")->valueint;
+  ASSERT_EQ(waiting, 55); /* Destination B (999) is excluded */
+  ASSERT_EQ(waiting, picked_up + still_waiting);
+  ASSERT_EQ(picked_up, delivered + earlier);
+  ASSERT_EQ(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(totals, "balanced_demand")), 1);
+  ASSERT_EQ(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(totals, "balanced_riders")), 1);
+
+  cJSON_Delete(root);
+  free(out);
+  app_destroy(ctx);
+  TEST_END("test_actions_dispatch_preview");
+}
+
 int main(void) {
   printf("========================================\n");
   printf("Running API Action & Control Unit Tests\n");
@@ -591,6 +651,7 @@ int main(void) {
   RUN_TEST(test_actions_reset_and_seek);
   RUN_TEST(test_actions_eval_and_hardening);
   RUN_TEST(test_actions_replay_compare);
+  RUN_TEST(test_actions_dispatch_preview);
 
   return test_summary();
 }

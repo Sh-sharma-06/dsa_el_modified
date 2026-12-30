@@ -80,6 +80,11 @@ Status api_json_nowcast(const AppCtx *ctx, char **out);
 Status api_json_sim_config(AppCtx *ctx, const char *body, char **out);
 Status api_json_replay_compare(AppCtx *ctx, const char *body, char **out);
 Status api_json_planner_route(AppCtx *ctx, const char *body, char **out);
+void dispatch_step_stop(int onboard, int waiting, int capacity, const char *dropoff_mode,
+                        int is_origin, int is_dest,
+                        int *got_off_out, int *boarded_out,
+                        int *leaving_out, int *still_waiting_out);
+Status api_json_dispatch_preview(AppCtx *ctx, const char *body, char **out);
 Status api_json_handle_allocate(AppCtx *ctx, const char *body, char **out);
 Status api_json_handle_inject(AppCtx *ctx, const char *body, char **out);
 Status api_json_handle_route_optimize(AppCtx *ctx, const char *body, char **out);
