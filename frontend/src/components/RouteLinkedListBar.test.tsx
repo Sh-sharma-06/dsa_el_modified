@@ -38,9 +38,11 @@ describe('RouteLinkedListBar (Task 5)', () => {
       />,
     );
 
-    expect(await screen.findByTestId('linked-list-status')).toHaveTextContent(
+    expect(await screen.findByTestId('linked-list-traversal')).toBeInTheDocument();
+    expect(screen.getByTestId('linked-list-full-text')).toHaveTextContent(
       'A (head) → C → D → B (tail) → NULL',
     );
+    expect(screen.getByText('Show full list')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('ll-node-1'));
     expect(onSelect).toHaveBeenCalledWith(1);
 

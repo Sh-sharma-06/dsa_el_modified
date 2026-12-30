@@ -509,6 +509,29 @@
   .lr-below {
     gap: 16px;
   }
+
+  /* Crowd planner: keep the map tall and never let panels below shrink it. */
+  .lr-grid--planner {
+    grid-template-columns: minmax(260px, 300px) minmax(0, 1fr) minmax(280px, 340px);
+    align-items: start;
+  }
+
+  .lr-grid--planner .lr-col-inputs,
+  .lr-grid--planner .lr-col-map,
+  .lr-grid--planner .lr-col-answer {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+    min-width: 0;
+  }
+
+  .lr-grid--planner .lr-map-frame {
+    flex: 0 0 auto;
+    flex-shrink: 0;
+    height: max(560px, 65vh);
+    min-height: 560px;
+  }
 }
 
 .lr-below {
@@ -959,7 +982,7 @@
 /* Task 6: Top recommendation strip + closable Route pathways drawer */
 .lr-summary-strip {
   display: grid;
-  grid-template-columns: minmax(0, 2.2fr) repeat(4, minmax(90px, 1fr));
+  grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr));
   gap: 0.5rem;
   align-items: center;
   background: #eff6ff;
@@ -967,12 +990,15 @@
   border-radius: 0.65rem;
   padding: 0.55rem 0.8rem;
   margin-bottom: 0.75rem;
+  min-width: 0;
 }
 
 .lr-summary-sentence {
   font-size: 0.88rem;
   font-weight: 600;
   color: #1e3a8a;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .lr-summary-stat {

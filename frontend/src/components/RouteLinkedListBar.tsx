@@ -160,20 +160,28 @@ export function RouteLinkedListBar({
             <span style={{ color: '#64748b', fontFamily: 'monospace' }}>NULL</span>
           </div>
 
-          <p className="lr-help" data-testid="linked-list-status" style={{ marginTop: '0.4rem', marginBottom: 0 }}>
-            {activeNode ? (
-              activeNode.is_tail || activeNode.next === null ? (
+          {activeNode && (
+            <p className="lr-help" data-testid="linked-list-status" style={{ marginTop: '0.4rem', marginBottom: 0 }}>
+              {activeNode.is_tail || activeNode.next === null ? (
                 <strong>Destination reached · next stop: none</strong>
               ) : (
                 <>
                   Current: <strong>{activeNode.name}</strong> · Next stop:{' '}
                   <strong>{activeNode.next}</strong>
                 </>
-              )
-            ) : (
-              data.traversal
-            )}
-          </p>
+              )}
+            </p>
+          )}
+          <details className="lr-details" style={{ marginTop: '0.35rem' }}>
+            <summary>Show full list</summary>
+            <p
+              className="lr-help"
+              data-testid="linked-list-full-text"
+              style={{ marginTop: '0.25rem', marginBottom: 0, overflowWrap: 'anywhere' }}
+            >
+              {data.traversal}
+            </p>
+          </details>
         </>
       )}
     </section>

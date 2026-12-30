@@ -62,17 +62,35 @@ const PLANNER_HOW_STEPS = [
 
 function Frame({ path }: { path: LatLngTuple[] }) {
   const map = useMap();
+  const pathRef = useRef(path);
   useEffect(() => {
-    map.fitBounds(path, { padding: [30, 30], maxZoom: 16 });
+    pathRef.current = path;
+  }, [path]);
+  useEffect(() => {
+    map.invalidateSize();
+    if (path.length > 0) {
+      map.fitBounds(path, { padding: [30, 30], maxZoom: 16 });
+    }
   }, [map, path]);
   useEffect(() => {
     const container = map.getContainer();
+    let rafId: number | null = null;
+    const resizeAndFit = () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        map.invalidateSize();
+        if (pathRef.current.length > 0) {
+          map.fitBounds(pathRef.current, { padding: [30, 30], maxZoom: 16 });
+        }
+      });
+    };
     const ro = typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(() => map.invalidateSize())
+      ? new ResizeObserver(resizeAndFit)
       : null;
     ro?.observe(container);
-    const t = window.setTimeout(() => map.invalidateSize(), 120);
+    const t = window.setTimeout(resizeAndFit, 120);
     return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       ro?.disconnect();
       window.clearTimeout(t);
     };
@@ -665,7 +683,7 @@ export default function BengaluruRoutes({
           </>
         );
       })()}
-      <div className="lr-grid">
+      <div className="lr-grid lr-grid--planner">
         {/* Left column: 3 numbered input cards */}
         <aside className="lr-col-inputs" aria-label="Planner inputs">
           <section className="lr-card">
