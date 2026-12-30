@@ -226,8 +226,13 @@ export default function BengaluruRoutes({
   const [busBudget, setBusBudget] = useState<number>(1);
   const [stopWaitMin, setStopWaitMin] = useState<Record<string, number>>({});
   const [longWaitPriority, setLongWaitPriority] = useState<boolean>(false);
-  const [dropoffMode, setDropoffMode] = useState<DropoffMode>('pct80');
+  const [dropoffMode, setDropoffMode] = useState<DropoffMode>('none');
   const [applyBusy, setApplyBusy] = useState<boolean>(false);
+  const [backendDispatch, setBackendDispatch] = useState<{
+    key: string;
+    offline: boolean;
+    byIndex: Map<number, DispatchPreviewResponse>;
+  } | null>(null);
   const [applyError, setApplyError] = useState<string>('');
   const [activeNodeIndex, setActiveNodeIndex] = useState<number | null>(null);
   const [pathwaysOpen, setPathwaysOpen] = useState<boolean>(false);
@@ -421,6 +426,60 @@ export default function BengaluruRoutes({
     ? ranked.find((entry) => entry.route === alternative) ?? best ?? undefined
     : undefined;
   const selected = result?.route;
+  const dispatchKey = JSON.stringify({
+    options: options.map((r, idx) => ({
+      idx,
+      service: r.service,
+      stops: r.stops.map((name, i) => [name, i < r.stops.length - 1 ? Math.max(0, Math.floor(crowd[name] || 0)) : 0]),
+    })),
+    budget: busBudget,
+    capacity: busCapacity,
+    dropoffMode,
+  });
+
+  useEffect(() => {
+    if (!options.length) return;
+    let active = true;
+    const byIndex = new Map<number, DispatchPreviewResponse>();
+    Promise.all(
+      options.map(async (route, idx) => {
+        const stopPayloads = route.stops.map((name, i) => ({
+          name,
+          waiting: i < route.stops.length - 1 ? Math.max(0, Math.floor(crowd[name] || 0)) : 0,
+        }));
+        const res = await fetch('/api/dispatch/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            service: route.service,
+            stops: stopPayloads,
+            budget: busBudget,
+            capacity: busCapacity,
+            dropoff_mode: dropoffMode,
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const preview = (await parseJsonSafe(res)) as DispatchPreviewResponse;
+        byIndex.set(idx, preview);
+      }),
+    )
+      .then(() => {
+        if (!active) return;
+        setBackendDispatch({ key: dispatchKey, offline: false, byIndex });
+      })
+      .catch(() => {
+        if (!active) return;
+        setBackendDispatch({ key: dispatchKey, offline: true, byIndex: new Map() });
+      });
+    return () => {
+      active = false;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dispatchKey]);
+
+  const currentDispatchMap = backendDispatch?.key === dispatchKey && !backendDispatch.offline ? backendDispatch.byIndex : null;
+  const dispatchOffline = backendDispatch?.key === dispatchKey && backendDispatch.offline;
+
   const currentFingerprint = JSON.stringify({
     from,
     to,
@@ -588,8 +647,17 @@ export default function BengaluruRoutes({
         </ol>
       </header>
 
+      {dispatchOffline && (
+        <div className="lr-note-warn" role="status" data-testid="dispatch-calc-offline" style={{ marginBottom: '0.6rem' }}>
+          <strong>Backend offline:</strong> C drop-off calculation unavailable (<code>/api/dispatch/preview</code>). Start the backend to compute buses required, served, and left waiting.
+        </div>
+      )}
       {selected && result && (() => {
+        const cTop = currentDispatchMap?.get(options.indexOf(selected)) ?? null;
         const topAlloc = computeBusAllocation(result.people, busCapacity, busBudget, availableReserve);
+        const topServed = cTop ? cTop.totals.picked_up : null;
+        const topRequired = cTop ? cTop.required : null;
+        const topRemaining = cTop ? cTop.totals.still_waiting : null;
         const dropSample = Math.min(result.people, busCapacity);
         const drop80 = Math.floor(dropSample * 0.8 + 0.5);
         return (
@@ -603,16 +671,16 @@ export default function BengaluruRoutes({
                 <span>{usedFallbackSpeed ? 'Est. (assumed)' : 'Travel time'}</span>
               </div>
               <div className="lr-summary-stat">
-                <strong>{topAlloc.boarded}</strong>
+                <strong>{topServed !== null ? topServed : '—'}</strong>
                 <span>Served</span>
               </div>
               <div className="lr-summary-stat">
-                <strong>{topAlloc.required}</strong>
+                <strong>{topRequired !== null ? topRequired : '—'}</strong>
                 <span>Buses required</span>
               </div>
               <div className="lr-summary-stat" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
                 <div>
-                  <strong style={{ display: 'block' }}>{topAlloc.remaining}</strong>
+                  <strong style={{ display: 'block' }}>{topRemaining !== null ? topRemaining : '—'}</strong>
                   <span>Left waiting</span>
                 </div>
                 <button
@@ -1305,17 +1373,28 @@ export default function BengaluruRoutes({
                 }),
             ];
             const selectedKey = selected ? String(options.indexOf(selected)) : null;
-            return (
-              <CandidateRouteLegend
-                entries={legendEntries}
-                selectedKey={selectedKey}
-                onSelect={(entry) => {
-                  if (entry.blocked) return;
-                  setAlternative(entry.route === winnerRoute ? null : entry.route);
-                  setPreview(null);
-                }}
-              />
-            );
+              return (
+                <CandidateRouteLegend
+                  entries={legendEntries.map((entry) => {
+                    const idx = Number(entry.key);
+                    const cPreview = currentDispatchMap?.get(idx);
+                    if (!cPreview || entry.blocked) return entry;
+                    return {
+                      ...entry,
+                      served: cPreview.totals.picked_up,
+                      waiting: cPreview.totals.waiting,
+                      busesToClear: cPreview.required,
+                    };
+                  })}
+                  selectedKey={selectedKey}
+                  dropoffLabel={DROPOFF_LABELS[dropoffMode]}
+                  onSelect={(entry) => {
+                    if (entry.blocked) return;
+                    setAlternative(entry.route === winnerRoute ? null : entry.route);
+                    setPreview(null);
+                  }}
+                />
+              );
           })()}
         </section>
 

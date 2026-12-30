@@ -1,6 +1,7 @@
-export type DropoffMode = 'pct80' | 'fixed1' | 'fixed2';
+export type DropoffMode = 'none' | 'pct80' | 'fixed1' | 'fixed2';
 
 export const DROPOFF_LABELS: Record<DropoffMode, string> = {
+  none: 'Everyone rides to the destination',
   pct80: '80% get off (rounded)',
   fixed1: '1 person gets off',
   fixed2: '2 people get off',

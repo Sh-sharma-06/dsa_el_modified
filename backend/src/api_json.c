@@ -2790,12 +2790,14 @@ void dispatch_step_stop(int onboard, int waiting, int capacity, const char *drop
 
     int got_off = 0;
     if (!is_origin) {
-        if (dropoff_mode && strcmp(dropoff_mode, "fixed1") == 0) {
+        if (!dropoff_mode || strcmp(dropoff_mode, "none") == 0) {
+            got_off = 0;
+        } else if (strcmp(dropoff_mode, "fixed1") == 0) {
             got_off = (safe_onboard >= 1) ? 1 : 0;
-        } else if (dropoff_mode && strcmp(dropoff_mode, "fixed2") == 0) {
+        } else if (strcmp(dropoff_mode, "fixed2") == 0) {
             got_off = (safe_onboard >= 2) ? 2 : safe_onboard;
         } else {
-            /* Default pct80: round 80% to nearest whole person. */
+            /* pct80: round 80% to nearest whole person. */
             got_off = (int)floor((double)safe_onboard * 0.8 + 0.5);
             if (got_off > safe_onboard) got_off = safe_onboard;
             if (got_off < 0) got_off = 0;
@@ -2895,9 +2897,10 @@ Status api_json_dispatch_preview(AppCtx *ctx, const char *body, char **out) {
         capacity = (int)floor(cap_item->valuedouble);
     }
 
-    const char *dropoff_mode = "pct80";
+    const char *dropoff_mode = "none";
     if (mode_item && cJSON_IsString(mode_item) && mode_item->valuestring) {
-        if (strcmp(mode_item->valuestring, "fixed1") == 0 ||
+        if (strcmp(mode_item->valuestring, "none") == 0 ||
+            strcmp(mode_item->valuestring, "fixed1") == 0 ||
             strcmp(mode_item->valuestring, "fixed2") == 0 ||
             strcmp(mode_item->valuestring, "pct80") == 0) {
             dropoff_mode = mode_item->valuestring;

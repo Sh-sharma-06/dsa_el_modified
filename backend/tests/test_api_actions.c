@@ -636,6 +636,54 @@ static void test_actions_dispatch_preview(void) {
 
   cJSON_Delete(root);
   free(out);
+
+  /* Task B check: 30 waiting at A, 25 at C, destination B. */
+  /* Default / "none" (everyone rides to destination) => 2 buses required. */
+  st = api_json_dispatch_preview(
+      ctx,
+      "{\"service\":\"Test\",\"budget\":2,\"capacity\":40,\"dropoff_mode\":\"none\","
+      "\"stops\":[{\"name\":\"A\",\"waiting\":30},{\"name\":\"C\",\"waiting\":25},{\"name\":\"B\",\"waiting\":0}]}",
+      &out);
+  ASSERT_EQ(st, STATUS_OK);
+  root = cJSON_Parse(out);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(root, "required")->valueint, 2);
+  /* Verify sequential step math for "none" with 2 empty buses. */
+  {
+    int rem_a = 30, rem_c = 25, on = 0, go = 0, bd = 0, lv = 0, sw = 0;
+    dispatch_step_stop(on, rem_a, 40, "none", 1, 0, &go, &bd, &lv, &sw);
+    ASSERT_EQ(bd, 30); rem_a = sw; on = lv;
+    dispatch_step_stop(on, rem_c, 40, "none", 0, 0, &go, &bd, &lv, &sw);
+    ASSERT_EQ(go, 0); ASSERT_EQ(bd, 10); ASSERT_EQ(lv, 40); ASSERT_EQ(sw, 15); rem_c = sw;
+    /* Bus 2 clears remaining 15 at C. */
+    on = 0;
+    dispatch_step_stop(on, rem_a, 40, "none", 1, 0, &go, &bd, &lv, &sw);
+    ASSERT_EQ(bd, 0); rem_a = sw; on = lv;
+    dispatch_step_stop(on, rem_c, 40, "none", 0, 0, &go, &bd, &lv, &sw);
+    ASSERT_EQ(bd, 15); ASSERT_EQ(sw, 0);
+  }
+  cJSON_Delete(root);
+  free(out);
+
+  /* "pct80" (80% get off, rounded) => 1 bus required! */
+  st = api_json_dispatch_preview(
+      ctx,
+      "{\"service\":\"Test\",\"budget\":2,\"capacity\":40,\"dropoff_mode\":\"pct80\","
+      "\"stops\":[{\"name\":\"A\",\"waiting\":30},{\"name\":\"C\",\"waiting\":25},{\"name\":\"B\",\"waiting\":0}]}",
+      &out);
+  ASSERT_EQ(st, STATUS_OK);
+  root = cJSON_Parse(out);
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(root, "required")->valueint, 1);
+  /* Verify sequential step math for "pct80" with 1 empty bus. */
+  {
+    int on = 0, go = 0, bd = 0, lv = 0, sw = 0;
+    dispatch_step_stop(on, 30, 40, "pct80", 1, 0, &go, &bd, &lv, &sw);
+    ASSERT_EQ(bd, 30); on = lv;
+    dispatch_step_stop(on, 25, 40, "pct80", 0, 0, &go, &bd, &lv, &sw);
+    ASSERT_EQ(go, 24); ASSERT_EQ(bd, 25); ASSERT_EQ(lv, 31); ASSERT_EQ(sw, 0);
+  }
+  cJSON_Delete(root);
+  free(out);
+
   app_destroy(ctx);
   TEST_END("test_actions_dispatch_preview");
 }

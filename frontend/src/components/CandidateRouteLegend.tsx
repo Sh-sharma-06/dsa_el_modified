@@ -151,6 +151,7 @@ export interface CandidateRouteLegendProps {
   entries: CandidateLegendEntry[];
   selectedKey: string | null;
   onSelect: (entry: CandidateLegendEntry) => void;
+  dropoffLabel?: string;
   maxVisible?: number;
 }
 
@@ -158,6 +159,7 @@ export function CandidateRouteLegend({
   entries,
   selectedKey,
   onSelect,
+  dropoffLabel,
   maxVisible = 4,
 }: CandidateRouteLegendProps) {
   const [expanded, setExpanded] = useState(false);
@@ -193,7 +195,14 @@ export function CandidateRouteLegend({
               <th scope="col">Est. min</th>
               <th scope="col">km</th>
               <th scope="col">Pickups</th>
-              <th scope="col">Buses to clear</th>
+              <th scope="col">
+                Buses to clear
+                {dropoffLabel ? (
+                  <span style={{ display: 'block', fontSize: '0.68rem', fontWeight: 400, color: '#475569' }}>
+                    {dropoffLabel}
+                  </span>
+                ) : null}
+              </th>
             </tr>
           </thead>
           <tbody>
