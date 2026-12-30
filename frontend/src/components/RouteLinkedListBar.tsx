@@ -100,11 +100,15 @@ export function RouteLinkedListBar({
             data-testid="linked-list-traversal"
             style={{
               display: 'flex',
-              flexWrap: 'wrap',
+              flexWrap: 'nowrap',
+              overflowX: 'auto',
+              maxWidth: '100%',
               alignItems: 'center',
               gap: '0.3rem',
               marginTop: '0.45rem',
+              paddingBottom: '0.3rem',
               fontSize: '0.85rem',
+              whiteSpace: 'nowrap',
             }}
           >
             {data.nodes.map((node) => {

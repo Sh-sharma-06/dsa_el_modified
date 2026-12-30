@@ -956,8 +956,77 @@
   color: #64748b;
 }
 
+/* Task 6: Top recommendation strip + closable Route pathways drawer */
+.lr-summary-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) repeat(4, minmax(90px, 1fr));
+  gap: 0.5rem;
+  align-items: center;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 0.65rem;
+  padding: 0.55rem 0.8rem;
+  margin-bottom: 0.75rem;
+}
+
+.lr-summary-sentence {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #1e3a8a;
+}
+
+.lr-summary-stat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lr-summary-stat strong {
+  font-size: 0.95rem;
+  color: #0f172a;
+}
+
+.lr-summary-stat span {
+  font-size: 0.72rem;
+  color: #475569;
+}
+
+.lr-pathways-wrap {
+  position: relative;
+}
+
+.lr-pathways-drawer {
+  position: fixed;
+  top: 76px;
+  right: 16px;
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.75rem;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16);
+  padding: 0.85rem;
+  z-index: 1200;
+}
+
 /* Responsive < 1000px: question, answer, map, inputs, how it works */
 @media (max-width: 1000px) {
+  html,
+  body,
+  .lr-page {
+    overflow-x: hidden;
+    max-width: 100vw;
+  }
+
+  .lr-summary-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lr-summary-sentence {
+    grid-column: 1 / -1;
+  }
+
   .lr-page {
     padding: 0.75rem;
   }

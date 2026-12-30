@@ -208,6 +208,7 @@ export default function BengaluruRoutes({
   const [applyBusy, setApplyBusy] = useState<boolean>(false);
   const [applyError, setApplyError] = useState<string>('');
   const [activeNodeIndex, setActiveNodeIndex] = useState<number | null>(null);
+  const [pathwaysOpen, setPathwaysOpen] = useState<boolean>(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -565,6 +566,105 @@ export default function BengaluruRoutes({
         </ol>
       </header>
 
+      {selected && result && (() => {
+        const topAlloc = computeBusAllocation(result.people, busCapacity, busBudget, availableReserve);
+        const dropSample = Math.min(result.people, busCapacity);
+        const drop80 = Math.floor(dropSample * 0.8 + 0.5);
+        return (
+          <>
+            <section className="lr-summary-strip" data-testid="top-summary-strip" aria-label="Recommendation summary">
+              <div className="lr-summary-sentence">
+                {selection.canDispatch ? selection.sentence : selection.cannotDispatchReason}
+              </div>
+              <div className="lr-summary-stat">
+                <strong>{result.g.toFixed(1)} min</strong>
+                <span>{usedFallbackSpeed ? 'Est. (assumed)' : 'Travel time'}</span>
+              </div>
+              <div className="lr-summary-stat">
+                <strong>{topAlloc.boarded}</strong>
+                <span>Served</span>
+              </div>
+              <div className="lr-summary-stat">
+                <strong>{topAlloc.required}</strong>
+                <span>Buses required</span>
+              </div>
+              <div className="lr-summary-stat" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
+                <div>
+                  <strong style={{ display: 'block' }}>{topAlloc.remaining}</strong>
+                  <span>Left waiting</span>
+                </div>
+                <button
+                  type="button"
+                  className="lr-btn"
+                  aria-expanded={pathwaysOpen}
+                  data-testid="route-pathways-toggle"
+                  onClick={() => setPathwaysOpen((prev) => !prev)}
+                >
+                  Route pathways
+                </button>
+              </div>
+            </section>
+            {pathwaysOpen && (
+              <aside className="lr-pathways-drawer" data-testid="route-pathways-panel" aria-label="Route pathways">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <h2 className="lr-card-title" style={{ margin: 0 }}>Route pathways</h2>
+                  <button
+                    type="button"
+                    className="lr-btn"
+                    aria-label="Close route pathways"
+                    onClick={() => setPathwaysOpen(false)}
+                  >
+                    × Close
+                  </button>
+                </div>
+                <div style={{ display: 'grid', gap: '0.65rem', fontSize: '0.84rem' }}>
+                  <div>
+                    <strong>Occupancy estimate:</strong> {topAlloc.boarded} of {topAlloc.assigned * busCapacity} assigned seats
+                    {topAlloc.assigned > 0
+                      ? ` (${Math.round((topAlloc.boarded / (topAlloc.assigned * busCapacity)) * 100)}%)`
+                      : ' (0 buses assigned)'}
+                  </div>
+                  <div>
+                    <strong>Best / worst drop-offs (first bus, {dropSample} onboard):</strong>
+                    <ul style={{ margin: '0.25rem 0 0', paddingLeft: '1.1rem' }}>
+                      <li>Best (80% rounded): {drop80} get off, {dropSample - drop80} remain</li>
+                      <li>Worst (2 get off): {Math.min(dropSample, 2)} get off, {Math.max(0, dropSample - 2)} remain</li>
+                      <li>Worst (1 gets off): {Math.min(dropSample, 1)} gets off, {Math.max(0, dropSample - 1)} remain</li>
+                    </ul>
+                  </div>
+                  <div>
+                    <strong>Stop details ({selected.stops.length} stops):</strong>
+                    <ol style={{ margin: '0.25rem 0 0', paddingLeft: '1.25rem', maxHeight: '160px', overflowY: 'auto' }}>
+                      {selected.stops.map((s, idx) => (
+                        <li key={`${s}-${idx}`}>
+                          {s}{' '}
+                          {idx === selected.stops.length - 1
+                            ? '(destination — not a pickup)'
+                            : `· ${crowd[s] || 0} waiting`}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                  <div>
+                    <strong>Other candidate paths ({Math.max(0, selection.ranked.length - 1)}):</strong>
+                    <ul style={{ margin: '0.25rem 0 0', paddingLeft: '1.1rem' }}>
+                      {selection.ranked
+                        .filter((entry) => entry.result.route !== selected)
+                        .slice(0, 6)
+                        .map((entry, idx) => (
+                          <li key={idx}>
+                            {entry.result.route.service}: {entry.served} served · {entry.result.g.toFixed(1)} min
+                          </li>
+                        ))}
+                      {selection.ranked.length <= 1 && <li>No other eligible paths.</li>}
+                    </ul>
+                  </div>
+                </div>
+              </aside>
+            )}
+          </>
+        );
+      })()}
       <div className="lr-grid">
         {/* Left column: 3 numbered input cards */}
         <aside className="lr-col-inputs" aria-label="Planner inputs">

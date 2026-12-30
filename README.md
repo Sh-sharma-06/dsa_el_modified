@@ -24,8 +24,8 @@ cd frontend && npm ci && cd ..
 cd backend && make test && make server && cd ..
 cd frontend && npm test && npm run lint && npm run build && cd ..
 
-# 5. Start the C backend server (port 8080)
-backend/build/transport_server --port 8080 --data-dir data --seed 42 --paused --offline
+# 5. Start the C backend server (port 8080) from inside backend/ so backend/.env is read
+cd backend && ./build/transport_server --port 8080 --data-dir ../data --seed 42 --offline
 
 # 6. In a second terminal, start the frontend UI on http://localhost:5173
 cd frontend && npm run dev
@@ -41,7 +41,7 @@ Live traffic flow lookups are proxied by the **C backend** (`GET /api/traffic/fl
    ```env
    TOMTOM_API_KEY=your_tomtom_key_here
    ```
-3. Start `backend/build/transport_server` from either the project root or `backend/` (it loads `backend/.env` relative to the executable and working directory, and logs `TomTom key: found` or `TomTom key: missing` at startup without printing the key). Omit `--offline` if you also want live corridor polling inside the simulation.
+3. Start `./build/transport_server` from inside `backend/` on port `8080` (without `--paused`) so `backend/.env` is read cleanly; it logs `TomTom key: found` or `TomTom key: missing` at startup without printing the key. Omit `--offline` if you also want live corridor polling inside the simulation.
 
 If no TomTom reading is available for a route in the Crowd planner, the planner assumes **18 km/h** and labels the travel time **`estimated, no live traffic`**. Any road explicitly reported as closed by TomTom stays excluded.
 
