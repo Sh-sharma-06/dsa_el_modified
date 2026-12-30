@@ -1,9 +1,13 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DispatchPlanPreview,
   type AppliedDispatchPlan,
 } from './DispatchPlanPreview';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const samplePlan: AppliedDispatchPlan = {
   fingerprint: 'fp-1',
@@ -60,9 +64,10 @@ const samplePlan: AppliedDispatchPlan = {
   },
 };
 
-describe('DispatchPlanPreview (Task 4)', () => {
+describe('DispatchPlanPreview (Tasks 4 & C)', () => {
   it('shows all 5 steps and balanced totals without stale banner when fingerprint matches', () => {
     render(<DispatchPlanPreview plan={samplePlan} currentFingerprint="fp-1" />);
+    expect(screen.getByText(/Preview on the planner path/)).toBeInTheDocument();
     expect(screen.getByText(/Plan received:/)).toBeInTheDocument();
     expect(screen.getByText(/Capacity checked:/)).toBeInTheDocument();
     expect(screen.getByText(/Buses assigned:/)).toBeInTheDocument();
@@ -71,6 +76,34 @@ describe('DispatchPlanPreview (Task 4)', () => {
     expect(screen.getByText(/55 waiting = 42 picked up \+ 13 still waiting/)).toBeInTheDocument();
     expect(screen.getByText(/42 picked up = 40 delivered \+ 2 got off earlier/)).toBeInTheDocument();
     expect(screen.queryByTestId('dispatch-plan-stale')).not.toBeInTheDocument();
+  });
+
+  it('animates Play, Pause, and Restart while highlighting the active stop row', () => {
+    vi.useFakeTimers();
+    render(<DispatchPlanPreview plan={samplePlan} currentFingerprint="fp-1" />);
+
+    expect(screen.getByTestId('dispatch-row-33-0')).toHaveAttribute('data-active', 'true');
+    expect(screen.getByTestId('dispatch-live-readout')).toHaveTextContent('at A');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getByTestId('dispatch-row-33-1')).toHaveAttribute('data-active', 'true');
+    expect(screen.getByTestId('dispatch-live-readout')).toHaveTextContent('at C');
+    expect(screen.getByTestId('dispatch-live-readout')).toHaveTextContent('Onboard: 30');
+    expect(screen.getByTestId('dispatch-live-readout')).toHaveTextContent('Got off: 2');
+    expect(screen.getByTestId('dispatch-live-readout')).toHaveTextContent('Boarded: 12');
+    expect(screen.getByTestId('dispatch-live-readout')).toHaveTextContent('Still waiting: 13');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(screen.getByTestId('dispatch-row-33-1')).toHaveAttribute('data-active', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
+    expect(screen.getByTestId('dispatch-row-33-0')).toHaveAttribute('data-active', 'true');
   });
 
   it('marks the applied plan out of date when planner fingerprint changes', () => {

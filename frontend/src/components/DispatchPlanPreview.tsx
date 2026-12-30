@@ -1,3 +1,7 @@
+import { useEffect, useRef, useState } from 'react';
+import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from 'react-leaflet';
+import type { LatLngTuple } from 'leaflet';
+
 export type DropoffMode = 'none' | 'pct80' | 'fixed1' | 'fixed2';
 
 export const DROPOFF_LABELS: Record<DropoffMode, string> = {
@@ -65,10 +69,49 @@ export interface AppliedDispatchPlan {
   from: string;
   to: string;
   stops: Array<{ name: string; waiting: number }>;
+  /** Polyline coordinates of the selected BMTC planner path (preview only). */
+  path?: LatLngTuple[];
   budget: number;
   capacity: number;
   dropoffMode: DropoffMode;
   preview: DispatchPreviewResponse;
+}
+
+function FitRouteBounds({ path }: { path: LatLngTuple[] }) {
+  const map = useMap();
+  const pathRef = useRef(path);
+  useEffect(() => {
+    pathRef.current = path;
+  }, [path]);
+  useEffect(() => {
+    if (path.length >= 2) {
+      map.invalidateSize();
+      map.fitBounds(path, { padding: [24, 24], maxZoom: 15 });
+    }
+  }, [map, path]);
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      map.invalidateSize();
+      if (pathRef.current.length >= 2) {
+        map.fitBounds(pathRef.current, { padding: [24, 24], maxZoom: 15 });
+      }
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, [map]);
+  return null;
+}
+
+function interpolatePathPoint(path: LatLngTuple[], fraction: number): LatLngTuple {
+  if (path.length === 0) return [12.97, 77.59];
+  if (path.length === 1 || fraction <= 0) return path[0];
+  if (fraction >= 1) return path[path.length - 1];
+  const exact = fraction * (path.length - 1);
+  const idx = Math.floor(exact);
+  const next = Math.min(path.length - 1, idx + 1);
+  const t = exact - idx;
+  const a = path[idx];
+  const b = path[next];
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
 
 export function DispatchPlanPreview({
@@ -80,6 +123,34 @@ export function DispatchPlanPreview({
   currentFingerprint?: string;
   onClear?: () => void;
 }) {
+  // Flattened sequential playback cursor across all assigned buses and their stops.
+  const [stepCursor, setStepCursor] = useState<number>(0);
+  const [playing, setPlaying] = useState<boolean>(false);
+  const [prevFingerprint, setPrevFingerprint] = useState<string | null>(plan?.fingerprint ?? null);
+
+  if ((plan?.fingerprint ?? null) !== prevFingerprint) {
+    setPrevFingerprint(plan?.fingerprint ?? null);
+    setStepCursor(0);
+    setPlaying(false);
+  }
+
+  const buses = plan?.preview.buses ?? [];
+  const totalFrames = buses.reduce((sum, bus) => sum + bus.stops.length, 0);
+
+  useEffect(() => {
+    if (!playing || totalFrames === 0) return;
+    const timer = window.setInterval(() => {
+      setStepCursor((prev) => {
+        if (prev + 1 >= totalFrames) {
+          setPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [playing, totalFrames]);
+
   if (!plan) {
     return (
       <section className="lr-card" data-testid="dispatch-plan-empty">
@@ -95,6 +166,33 @@ export function DispatchPlanPreview({
   const isOutOfDate =
     currentFingerprint !== undefined && currentFingerprint !== plan.fingerprint;
   const { preview } = plan;
+  const routePath = plan.path ?? [];
+
+  // Map flat stepCursor -> { busIdx, stopIdx, bus, stop }
+  let activeBusIdx = -1;
+  let activeStopIdx = -1;
+  let activeBus: DispatchPreviewBus | null = null;
+  let activeStop: DispatchPreviewStopRow | null = null;
+  if (totalFrames > 0) {
+    let rem = Math.min(stepCursor, totalFrames - 1);
+    for (let bi = 0; bi < buses.length; bi++) {
+      const len = buses[bi].stops.length;
+      if (rem < len) {
+        activeBusIdx = bi;
+        activeStopIdx = rem;
+        activeBus = buses[bi];
+        activeStop = buses[bi].stops[rem];
+        break;
+      }
+      rem -= len;
+    }
+  }
+
+  const busFraction =
+    activeBus && activeBus.stops.length > 1
+      ? activeStopIdx / (activeBus.stops.length - 1)
+      : 0;
+  const busPosition = routePath.length >= 2 ? interpolatePathPoint(routePath, busFraction) : null;
 
   return (
     <section className="lr-card" data-testid="dispatch-plan-preview">
@@ -109,13 +207,107 @@ export function DispatchPlanPreview({
         )}
       </div>
       <p className="lr-help" style={{ marginTop: '0.35rem' }}>
-        Simulated dispatch preview on planner path (BMTC GTFS path; does not modify the live simulation). Drop-off assumption:{' '}
+        Preview on the planner path (BMTC GTFS path; does <strong>not</strong> add buses to the live simulation network). Drop-off assumption:{' '}
         <strong>{DROPOFF_LABELS[preview.dropoff_mode]}</strong>.
       </p>
 
       {isOutOfDate && (
         <div className="lr-note-warn" role="status" data-testid="dispatch-plan-stale" style={{ marginBottom: '0.75rem' }}>
           <strong>Plan out of date:</strong> The trip, crowd, budget, or closures changed in Crowd planner. Re-apply the plan to update these counts.
+        </div>
+      )}
+
+      {totalFrames > 0 && (
+        <div
+          data-testid="dispatch-preview-animator"
+          style={{
+            border: '1px solid #cbd5e1',
+            borderRadius: '8px',
+            padding: '0.65rem',
+            marginBottom: '0.85rem',
+            background: '#f8fafc',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
+            <button
+              type="button"
+              className="lr-btn lr-btn--primary"
+              disabled={playing}
+              onClick={() => {
+                if (stepCursor + 1 >= totalFrames) setStepCursor(0);
+                setPlaying(true);
+              }}
+            >
+              Play
+            </button>
+            <button
+              type="button"
+              className="lr-btn"
+              disabled={!playing}
+              onClick={() => setPlaying(false)}
+            >
+              Pause
+            </button>
+            <button
+              type="button"
+              className="lr-btn"
+              onClick={() => {
+                setPlaying(false);
+                setStepCursor(0);
+              }}
+            >
+              Restart
+            </button>
+            <span style={{ fontSize: '0.78rem', color: '#475569', marginLeft: 'auto' }}>
+              Preview on planner path · step {Math.min(stepCursor + 1, totalFrames)} of {totalFrames}
+            </span>
+          </div>
+
+          {activeBus && activeStop && (
+            <div
+              data-testid="dispatch-live-readout"
+              style={{
+                fontSize: '0.84rem',
+                padding: '0.4rem 0.6rem',
+                background: '#eff6ff',
+                border: '1px solid #bfdbfe',
+                borderRadius: '6px',
+                marginBottom: routePath.length >= 2 ? '0.5rem' : 0,
+              }}
+            >
+              <strong>Bus {activeBus.bus_index} (Reserve #{activeBus.bus_id})</strong> at{' '}
+              <strong>{activeStop.name}</strong> · Onboard: <strong>{activeStop.arrived_onboard}</strong> · Got off:{' '}
+              <strong>{activeStop.got_off}</strong> · Boarded: <strong>{activeStop.boarded}</strong> · Still waiting:{' '}
+              <strong>{activeStop.still_waiting}</strong>
+            </div>
+          )}
+
+          {routePath.length >= 2 && (
+            <div style={{ height: '260px', width: '100%', borderRadius: '6px', overflow: 'hidden' }} data-testid="dispatch-preview-map">
+              <MapContainer center={routePath[0]} zoom={12} style={{ height: '100%', width: '100%' }}>
+                <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="© OpenStreetMap contributors" />
+                <FitRouteBounds path={routePath} />
+                <Polyline positions={routePath} pathOptions={{ color: '#095db3', weight: 6, opacity: 0.9 }} />
+                <CircleMarker center={routePath[0]} radius={6} pathOptions={{ color: '#075c39', fillOpacity: 1 }}>
+                  <Tooltip permanent>Start: {plan.from}</Tooltip>
+                </CircleMarker>
+                <CircleMarker center={routePath[routePath.length - 1]} radius={6} pathOptions={{ color: '#94391c', fillOpacity: 1 }}>
+                  <Tooltip permanent>Destination: {preview.destination}</Tooltip>
+                </CircleMarker>
+                {busPosition && activeBus && activeStop && (
+                  <CircleMarker
+                    center={busPosition}
+                    radius={10}
+                    pathOptions={{ color: '#ffffff', weight: 2.5, fillColor: '#7c3aed', fillOpacity: 1 }}
+                  >
+                    <Tooltip permanent direction="top">
+                      Bus {activeBus.bus_index} (#{activeBus.bus_id}) · {activeStop.name} · {activeStop.leaving_onboard} onboard
+                    </Tooltip>
+                  </CircleMarker>
+                )}
+              </MapContainer>
+            </div>
+          )}
         </div>
       )}
 
@@ -140,7 +332,7 @@ export function DispatchPlanPreview({
           {preview.buses.length === 0 ? (
             <p className="lr-help" style={{ margin: '0.25rem 0 0' }}>No buses ran.</p>
           ) : (
-            preview.buses.map((bus) => (
+            preview.buses.map((bus, bi) => (
               <div key={bus.bus_id} style={{ marginTop: '0.5rem' }}>
                 <div style={{ fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.2rem' }}>
                   Bus {bus.bus_index} (Reserve #{bus.bus_id})
@@ -157,15 +349,27 @@ export function DispatchPlanPreview({
                       </tr>
                     </thead>
                     <tbody>
-                      {bus.stops.map((st) => (
-                        <tr key={`${bus.bus_id}-${st.idx}`}>
-                          <th scope="row">{st.name}</th>
-                          <td>{st.arrived_onboard}</td>
-                          <td>{st.got_off}</td>
-                          <td>{st.boarded}</td>
-                          <td>{st.still_waiting}</td>
-                        </tr>
-                      ))}
+                      {bus.stops.map((st, si) => {
+                        const isActiveRow = bi === activeBusIdx && si === activeStopIdx;
+                        return (
+                          <tr
+                            key={`${bus.bus_id}-${st.idx}`}
+                            data-testid={`dispatch-row-${bus.bus_id}-${st.idx}`}
+                            data-active={isActiveRow ? 'true' : 'false'}
+                            style={
+                              isActiveRow
+                                ? { background: '#dbeafe', outline: '2px solid #095db3', fontWeight: 600 }
+                                : undefined
+                            }
+                          >
+                            <th scope="row">{st.name}</th>
+                            <td>{st.arrived_onboard}</td>
+                            <td>{st.got_off}</td>
+                            <td>{st.boarded}</td>
+                            <td>{st.still_waiting}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

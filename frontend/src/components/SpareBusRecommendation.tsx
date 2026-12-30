@@ -58,8 +58,8 @@ export function SpareBusRecommendation() {
     void load();
     return ()=>{active=false;};
   },[key,start,targets]);
-  const timed = times?.key===key && times.values.size===targets.split(',').length;
-  const eta = (row:typeof candidates[number]) => timed ? Math.min(...row.pickups.map(stop=>times!.values.get(stop) ?? Infinity)) : Infinity;
+  // Keep the previous times while new ones load, so the card does not flash back to a tie.
+  const eta = (row:typeof candidates[number]) => times ? Math.min(...row.pickups.map(stop=>times.values.get(stop) ?? Infinity)) : Infinity;
   const fastest = Math.min(...leaders.map(eta));
   const winners = leaders.filter(row=>eta(row)===fastest);
 

@@ -524,6 +524,7 @@ export default function BengaluruRoutes({
         from,
         to,
         stops: stopPayloads,
+        path: selected.path,
         budget: busBudget,
         capacity: busCapacity,
         dropoffMode,
