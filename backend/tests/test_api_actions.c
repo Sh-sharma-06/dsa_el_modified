@@ -640,6 +640,39 @@ static void test_actions_dispatch_preview(void) {
   TEST_END("test_actions_dispatch_preview");
 }
 
+static void test_actions_linkedlist_route(void) {
+  TEST_START("test_actions_linkedlist_route");
+  AppCtx *ctx = create_fixture_app(4);
+  ASSERT_NOT_NULL(ctx);
+
+  char *out = NULL;
+  Status st = api_json_linkedlist_route(ctx, "{\"stops\":[\"A\",\"C\",\"D\",\"B\"]}", &out);
+  ASSERT_EQ(st, STATUS_OK);
+  ASSERT_NOT_NULL(out);
+
+  cJSON *root = cJSON_Parse(out);
+  ASSERT_NOT_NULL(root);
+  ASSERT_STR_EQ(cJSON_GetObjectItemCaseSensitive(root, "source")->valuestring, "c_linkedlist");
+  ASSERT_EQ(cJSON_GetObjectItemCaseSensitive(root, "size")->valueint, 4);
+  ASSERT_STR_EQ(
+      cJSON_GetObjectItemCaseSensitive(root, "traversal")->valuestring,
+      "A (head) \xe2\x86\x92 C \xe2\x86\x92 D \xe2\x86\x92 B (tail) \xe2\x86\x92 NULL");
+
+  cJSON *nodes = cJSON_GetObjectItemCaseSensitive(root, "nodes");
+  ASSERT_EQ(cJSON_GetArraySize(nodes), 4);
+  cJSON *n0 = cJSON_GetArrayItem(nodes, 0);
+  cJSON *n3 = cJSON_GetArrayItem(nodes, 3);
+  ASSERT_EQ(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(n0, "is_head")), 1);
+  ASSERT_STR_EQ(cJSON_GetObjectItemCaseSensitive(n0, "next")->valuestring, "C");
+  ASSERT_EQ(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(n3, "is_tail")), 1);
+  ASSERT_EQ(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(n3, "next")), 1);
+
+  cJSON_Delete(root);
+  free(out);
+  app_destroy(ctx);
+  TEST_END("test_actions_linkedlist_route");
+}
+
 int main(void) {
   printf("========================================\n");
   printf("Running API Action & Control Unit Tests\n");
@@ -652,6 +685,7 @@ int main(void) {
   RUN_TEST(test_actions_eval_and_hardening);
   RUN_TEST(test_actions_replay_compare);
   RUN_TEST(test_actions_dispatch_preview);
+  RUN_TEST(test_actions_linkedlist_route);
 
   return test_summary();
 }

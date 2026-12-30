@@ -1,7 +1,7 @@
 import peakCrowds from '../peakCrowds.json';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMapEvents, useMap } from 'react-leaflet';
-import type { LatLngTuple } from 'leaflet';
+import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMapEvents, useMap } from 'react-leaflet';
+import L, { type LatLngTuple } from 'leaflet';
 import { BACKEND_START_COMMAND, isBackendOfflineError, parseJsonSafe } from '../api/client';
 import {
   busesNeeded,
@@ -31,6 +31,7 @@ import {
   routeColorForIndex,
   type CandidateLegendEntry,
 } from './CandidateRouteLegend';
+import { RouteLinkedListBar } from './RouteLinkedListBar';
 import { HowItWorksStrip } from './HowItWorksStrip';
 import '../layoutRedesign.css';
 
@@ -84,7 +85,15 @@ function MapClick({ onPick }: { onPick: (p: LatLngTuple) => void }) {
   return null;
 }
 
-function BusPreview({ path, duration = 20000 }: { path: LatLngTuple[]; duration?: number }) {
+function BusPreview({
+  path,
+  duration = 20000,
+  onProgress,
+}: {
+  path: LatLngTuple[];
+  duration?: number;
+  onProgress?: (fraction: number) => void;
+}) {
   const lengths = useMemo(() => {
     const values = [0];
     for (let i = 1; i < path.length; i++) values.push(values[i - 1] + dist(path[i - 1], path[i]));
@@ -100,10 +109,11 @@ function BusPreview({ path, duration = 20000 }: { path: LatLngTuple[]; duration?
       previous = now;
       completed.current = fraction;
       setProgress(fraction);
+      onProgress?.(fraction);
       if (fraction === 1) window.clearInterval(timer);
     }, 80);
     return () => window.clearInterval(timer);
-  }, [duration]);
+  }, [duration, onProgress]);
   const travelled = progress * last(lengths);
   const i = lengths.findIndex((length) => length > travelled);
   let position = last(path);
@@ -197,6 +207,7 @@ export default function BengaluruRoutes({
   const [dropoffMode, setDropoffMode] = useState<DropoffMode>('pct80');
   const [applyBusy, setApplyBusy] = useState<boolean>(false);
   const [applyError, setApplyError] = useState<string>('');
+  const [activeNodeIndex, setActiveNodeIndex] = useState<number | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -945,9 +956,93 @@ export default function BengaluruRoutes({
                   </CircleMarker>
                 </>
               )}
-              {selected && preview === selected && <BusPreview key={options.indexOf(selected)} path={selected.path} duration={result!.g * 1000} />}
+              {selected && (() => {
+                const routeColor = routeColorForIndex(options.indexOf(selected));
+                const pathPts = selected.path;
+                const stride = Math.max(1, Math.floor(pathPts.length / 8));
+                const arrowIndices: number[] = [];
+                for (let k = stride; k < pathPts.length; k += stride) {
+                  arrowIndices.push(k);
+                }
+                const activeAnchor =
+                  activeNodeIndex !== null ? anchors[activeNodeIndex] : null;
+                const nextAnchor =
+                  activeNodeIndex !== null && activeNodeIndex + 1 < anchors.length
+                    ? anchors[activeNodeIndex + 1]
+                    : null;
+                const activeArrow =
+                  activeAnchor && nextAnchor && activeAnchor.index < nextAnchor.index
+                    ? pathPts.slice(activeAnchor.index, nextAnchor.index + 1)
+                    : null;
+                return (
+                  <>
+                    {arrowIndices.map((k) => {
+                      const prevPt = pathPts[k - 1];
+                      const curPt = pathPts[k];
+                      const angle =
+                        (Math.atan2(curPt[1] - prevPt[1], curPt[0] - prevPt[0]) * 180) /
+                          Math.PI -
+                        90;
+                      const icon = L.divIcon({
+                        className: 'll-dir-arrow',
+                        html: `<span style="display:inline-block;transform:rotate(${angle.toFixed(0)}deg);color:${routeColor};font-size:14px;font-weight:700;text-shadow:0 0 2px #fff;">▲</span>`,
+                        iconSize: [14, 14],
+                        iconAnchor: [7, 7],
+                      });
+                      return <Marker key={`arr-${k}`} position={curPt} icon={icon} interactive={false} />;
+                    })}
+                    {activeArrow && activeArrow.length >= 2 && (
+                      <Polyline
+                        positions={activeArrow}
+                        pathOptions={{ color: '#0f766e', weight: 9, opacity: 0.85 }}
+                      />
+                    )}
+                    {activeAnchor?.position && (
+                      <CircleMarker
+                        center={activeAnchor.position}
+                        radius={10}
+                        pathOptions={{ color: '#ffffff', fillColor: routeColor, weight: 3, fillOpacity: 1 }}
+                      >
+                        <Tooltip permanent direction="top">
+                          Current: {activeAnchor.name}
+                        </Tooltip>
+                      </CircleMarker>
+                    )}
+                    {nextAnchor?.position && (
+                      <CircleMarker
+                        center={nextAnchor.position}
+                        radius={9}
+                        pathOptions={{ color: '#ffffff', fillColor: '#0f766e', weight: 3, fillOpacity: 1 }}
+                      >
+                        <Tooltip permanent direction="top">
+                          Next: {nextAnchor.name}
+                        </Tooltip>
+                      </CircleMarker>
+                    )}
+                  </>
+                );
+              })()}
+              {selected && preview === selected && (
+                <BusPreview
+                  key={options.indexOf(selected)}
+                  path={selected.path}
+                  duration={result!.g * 1000}
+                  onProgress={(fraction) => {
+                    const maxIdx = Math.max(0, selected.stops.length - 1);
+                    setActiveNodeIndex(Math.min(maxIdx, Math.floor(fraction * maxIdx + (fraction >= 1 ? 0 : 0.001))));
+                  }}
+                />
+              )}
             </MapContainer>
           </div>
+          {selected && (
+            <RouteLinkedListBar
+              stops={selected.stops}
+              activeNodeIndex={activeNodeIndex}
+              onSelectNode={setActiveNodeIndex}
+              color={routeColorForIndex(options.indexOf(selected))}
+            />
+          )}
           {options.length > 0 && (() => {
             const unblockedMap = new Map(selection.ranked.map((r) => [r.result.route, r]));
             const winnerRoute = selection.winner?.result.route ?? null;

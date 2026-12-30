@@ -3100,3 +3100,166 @@ Status api_json_dispatch_preview(AppCtx *ctx, const char *body, char **out) {
     cJSON_Delete(req);
     return print_and_free(root, out);
 }
+
+typedef struct LlCollectCtx {
+    cJSON *nodes_arr;
+    char *traversal;
+    size_t trav_len;
+    size_t trav_cap;
+    size_t index;
+    size_t total;
+    int error;
+} LlCollectCtx;
+
+static int ll_append_str(LlCollectCtx *c, const char *s) {
+    if (!c || !s || c->error) return 0;
+    size_t add = strlen(s);
+    if (c->trav_len + add + 1U > c->trav_cap) {
+        size_t new_cap = (c->trav_cap == 0) ? 256U : c->trav_cap * 2U;
+        while (new_cap < c->trav_len + add + 1U) new_cap *= 2U;
+        char *tmp = (char *)realloc(c->traversal, new_cap);
+        if (!tmp) {
+            c->error = 1;
+            return 0;
+        }
+        c->traversal = tmp;
+        c->trav_cap = new_cap;
+    }
+    memcpy(c->traversal + c->trav_len, s, add);
+    c->trav_len += add;
+    c->traversal[c->trav_len] = '\0';
+    return 1;
+}
+
+static void ll_collect_visit(void *item, void *user_ctx) {
+    LlCollectCtx *c = (LlCollectCtx *)user_ctx;
+    const char *name = (const char *)item;
+    if (!c || !name || c->error) return;
+
+    size_t i = c->index;
+    int is_head = (i == 0);
+    int is_tail = (i + 1U == c->total);
+
+    if (i > 0) (void)ll_append_str(c, " \xe2\x86\x92 "); /* UTF-8 → */
+    (void)ll_append_str(c, name);
+    if (is_head && is_tail) {
+        (void)ll_append_str(c, " (head, tail)");
+    } else if (is_head) {
+        (void)ll_append_str(c, " (head)");
+    } else if (is_tail) {
+        (void)ll_append_str(c, " (tail)");
+    }
+
+    cJSON *node = cJSON_CreateObject();
+    if (!node) {
+        c->error = 1;
+        return;
+    }
+    cJSON_AddNumberToObject(node, "index", (double)i);
+    cJSON_AddStringToObject(node, "name", name);
+    cJSON_AddBoolToObject(node, "is_head", is_head);
+    cJSON_AddBoolToObject(node, "is_tail", is_tail);
+    cJSON_AddItemToArray(c->nodes_arr, node);
+    c->index++;
+}
+
+Status api_json_linkedlist_route(AppCtx *ctx, const char *body, char **out) {
+    (void)ctx;
+    if (!body || !out) return STATUS_ERR_NULL;
+    *out = NULL;
+
+    cJSON *req = cJSON_ParseWithOpts(body, NULL, 1);
+    if (!req || !cJSON_IsObject(req)) {
+        cJSON_Delete(req);
+        return STATUS_ERR_INVALID;
+    }
+    const cJSON *stops_item = cJSON_GetObjectItemCaseSensitive(req, "stops");
+    if (!cJSON_IsArray(stops_item)) {
+        cJSON_Delete(req);
+        return STATUS_ERR_INVALID;
+    }
+    size_t n = (size_t)cJSON_GetArraySize(stops_item);
+    if (n < 1 || n > 256) {
+        cJSON_Delete(req);
+        return STATUS_ERR_INVALID;
+    }
+
+    LinkedList *list = ll_create(free);
+    if (!list) {
+        cJSON_Delete(req);
+        return STATUS_ERR_NOMEM;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        const cJSON *el = cJSON_GetArrayItem(stops_item, (int)i);
+        if (!cJSON_IsString(el) || !el->valuestring || el->valuestring[0] == '\0') {
+            ll_destroy(list);
+            cJSON_Delete(req);
+            return STATUS_ERR_INVALID;
+        }
+        size_t len = strlen(el->valuestring);
+        char *copy = (char *)malloc(len + 1U);
+        if (!copy) {
+            ll_destroy(list);
+            cJSON_Delete(req);
+            return STATUS_ERR_NOMEM;
+        }
+        memcpy(copy, el->valuestring, len + 1U);
+        if (ll_append(list, copy) != STATUS_OK) {
+            free(copy);
+            ll_destroy(list);
+            cJSON_Delete(req);
+            return STATUS_ERR_NOMEM;
+        }
+    }
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON *nodes_arr = cJSON_CreateArray();
+    if (!root || !nodes_arr) {
+        cJSON_Delete(root);
+        cJSON_Delete(nodes_arr);
+        ll_destroy(list);
+        cJSON_Delete(req);
+        return STATUS_ERR_NOMEM;
+    }
+
+    LlCollectCtx col;
+    memset(&col, 0, sizeof(col));
+    col.nodes_arr = nodes_arr;
+    col.total = ll_size(list);
+    ll_foreach(list, ll_collect_visit, &col);
+    if (!col.error) {
+        (void)ll_append_str(&col, " \xe2\x86\x92 NULL");
+    }
+
+    if (col.error) {
+        free(col.traversal);
+        cJSON_Delete(nodes_arr);
+        cJSON_Delete(root);
+        ll_destroy(list);
+        cJSON_Delete(req);
+        return STATUS_ERR_NOMEM;
+    }
+
+    /* Link each node's `next` field from the traversed node order. */
+    for (size_t i = 0; i < col.index; i++) {
+        cJSON *cur = cJSON_GetArrayItem(nodes_arr, (int)i);
+        if (i + 1U < col.index) {
+            cJSON *nxt = cJSON_GetArrayItem(nodes_arr, (int)(i + 1U));
+            const cJSON *nxt_name = cJSON_GetObjectItemCaseSensitive(nxt, "name");
+            cJSON_AddStringToObject(cur, "next", nxt_name ? nxt_name->valuestring : "");
+        } else {
+            cJSON_AddNullToObject(cur, "next");
+        }
+    }
+
+    cJSON_AddStringToObject(root, "source", "c_linkedlist");
+    cJSON_AddNumberToObject(root, "size", (double)ll_size(list));
+    cJSON_AddStringToObject(root, "traversal", col.traversal ? col.traversal : "NULL");
+    cJSON_AddItemToObject(root, "nodes", nodes_arr);
+
+    free(col.traversal);
+    ll_destroy(list);
+    cJSON_Delete(req);
+    return print_and_free(root, out);
+}

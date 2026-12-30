@@ -320,7 +320,8 @@ static int api_request_handler(struct mg_connection *conn, void *cbdata) {
         {"/api/sim/ride", api_json_ride}, {"/api/config/sim", api_json_sim_config},
         {"/api/replay/compare", api_json_replay_compare},
         {"/api/planner/route", api_json_planner_route},
-        {"/api/dispatch/preview", api_json_dispatch_preview}
+        {"/api/dispatch/preview", api_json_dispatch_preview},
+        {"/api/linkedlist/route", api_json_linkedlist_route}
     };
     for (size_t i=0;i<sizeof(crowd_actions)/sizeof(crowd_actions[0]);i++) {
         if (strcmp(uri,crowd_actions[i].uri)) continue;

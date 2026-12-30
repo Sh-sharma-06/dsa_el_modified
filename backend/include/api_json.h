@@ -85,6 +85,7 @@ void dispatch_step_stop(int onboard, int waiting, int capacity, const char *drop
                         int *got_off_out, int *boarded_out,
                         int *leaving_out, int *still_waiting_out);
 Status api_json_dispatch_preview(AppCtx *ctx, const char *body, char **out);
+Status api_json_linkedlist_route(AppCtx *ctx, const char *body, char **out);
 Status api_json_handle_allocate(AppCtx *ctx, const char *body, char **out);
 Status api_json_handle_inject(AppCtx *ctx, const char *body, char **out);
 Status api_json_handle_route_optimize(AppCtx *ctx, const char *body, char **out);
