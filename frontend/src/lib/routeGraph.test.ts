@@ -9,7 +9,9 @@ import {
   rankServiceRoutes,
   samplePoint,
   searchServiceGraph,
+  selectBestRoute,
   type Closure,
+  type RouteSearchResult,
   type RouteService,
 } from './routeGraph';
 
@@ -107,6 +109,124 @@ describe('crowd planner routeGraph & A* search', () => {
       boarded: 40,
       remaining: 0,
       limitingFactor: 'capacity',
+    });
+  });
+
+  describe('selectBestRoute (Task 2)', () => {
+    const viaC: RouteSearchResult = {
+      route: makeService('Via-C', ['A', 'C', 'B'], [[12.97, 77.59], [12.98, 77.60], [12.99, 77.61]]),
+      minutesPerKm: 3,
+      g: 28,
+      people: 55,
+    };
+    const viaD: RouteSearchResult = {
+      route: makeService('Via-D', ['A', 'D', 'B'], [[12.97, 77.59], [12.96, 77.60], [12.99, 77.61]]),
+      minutesPerKm: 3,
+      g: 20,
+      people: 42,
+    };
+    // Include waiting people at destination B to confirm they are excluded from pickups.
+    const crowdWithB = { A: 0, C: 55, D: 42, B: 999 };
+
+    it('Budget 1 chooses faster Via-D (both serve 40, saves 8 minutes)', () => {
+      const sel = selectBestRoute([viaC, viaD], {
+        crowd: crowdWithB,
+        capacity: 40,
+        budget: 1,
+        availableReserve: 3,
+      });
+      expect(sel.canDispatch).toBe(true);
+      expect(sel.winner?.result.route.service).toBe('Via-D');
+      expect(sel.winner?.served).toBe(40);
+      expect(sel.ranked[1].served).toBe(40);
+      expect(sel.sentence).toBe(
+        'Choose Via-D. Both pick up 40 with 1 bus, and Via-D saves 8 minutes.',
+      );
+    });
+
+    it('Budget 2 chooses Via-C (serves 55 vs 42, 13 more)', () => {
+      const sel = selectBestRoute([viaC, viaD], {
+        crowd: crowdWithB,
+        capacity: 40,
+        budget: 2,
+        availableReserve: 3,
+      });
+      expect(sel.canDispatch).toBe(true);
+      expect(sel.winner?.result.route.service).toBe('Via-C');
+      expect(sel.winner?.served).toBe(55);
+      expect(sel.ranked[1].served).toBe(42);
+      expect(sel.sentence).toContain('13 more than Via-D');
+    });
+
+    it('handles an exact tie deterministically', () => {
+      const r1: RouteSearchResult = { ...viaD, route: makeService('Alpha', ['A', 'X', 'B'], [[12.97, 77.59], [12.96, 77.60], [12.99, 77.61]]), g: 20 };
+      const r2: RouteSearchResult = { ...viaD, route: makeService('Beta', ['A', 'Y', 'B'], [[12.97, 77.59], [12.96, 77.60], [12.99, 77.61]]), g: 20 };
+      const sel = selectBestRoute([r2, r1], {
+        crowd: { X: 30, Y: 30, B: 100 },
+        capacity: 40,
+        budget: 1,
+        availableReserve: 2,
+      });
+      expect(sel.canDispatch).toBe(true);
+      expect(sel.winner?.result.route.service).toBe('Alpha');
+      expect(sel.sentence).toContain('tied with Beta');
+    });
+
+    it('refuses to dispatch when budget is 0', () => {
+      const sel = selectBestRoute([viaC, viaD], {
+        crowd: crowdWithB,
+        capacity: 40,
+        budget: 0,
+        availableReserve: 3,
+      });
+      expect(sel.canDispatch).toBe(false);
+      expect(sel.winner).toBeNull();
+      expect(sel.cannotDispatchReason).toBe(
+        'Nothing can be dispatched because the bus budget is 0.',
+      );
+    });
+
+    it('refuses to dispatch when 0 reserve buses are available', () => {
+      const sel = selectBestRoute([viaC, viaD], {
+        crowd: crowdWithB,
+        capacity: 40,
+        budget: 2,
+        availableReserve: 0,
+      });
+      expect(sel.canDispatch).toBe(false);
+      expect(sel.winner).toBeNull();
+      expect(sel.cannotDispatchReason).toBe(
+        'Nothing can be dispatched because 0 reserve buses are available.',
+      );
+    });
+
+    it('ranks by budget alone and marks fleet availability unknown when backend is offline', () => {
+      const sel = selectBestRoute([viaC, viaD], {
+        crowd: crowdWithB,
+        capacity: 40,
+        budget: 2,
+        availableReserve: null,
+      });
+      expect(sel.canDispatch).toBe(true);
+      expect(sel.winner?.result.route.service).toBe('Via-C');
+      expect(sel.winner?.allocation.summaryText).toContain('fleet availability unknown');
+      expect(sel.sentence).toContain('fleet availability unknown');
+    });
+
+    it('switches winner when long-wait priority is enabled and simulated wait exceeds 20 min', () => {
+      const sel = selectBestRoute([viaC, viaD], {
+        crowd: crowdWithB,
+        capacity: 40,
+        budget: 1,
+        availableReserve: 2,
+        longWaitPriority: true,
+        stopWaitMin: { C: 30, D: 5 },
+      });
+      expect(sel.canDispatch).toBe(true);
+      expect(sel.longWaitChangedAnswer).toBe(true);
+      expect(sel.winner?.result.route.service).toBe('Via-C');
+      expect(sel.sentence).toContain('Long-wait priority (simulated)');
+      expect(sel.sentence).toContain('30 min');
     });
   });
 

@@ -9,10 +9,12 @@ import {
   countRoutePassengers,
   DEFAULT_BUS_CAPACITY,
   dist,
+  LONG_WAIT_THRESHOLD_MIN,
   rankServiceRoutes,
   roadDistance,
   samplePoint,
   searchServiceGraph,
+  selectBestRoute,
   xy,
   type Closure,
   type RouteSearchResult,
@@ -173,6 +175,8 @@ export default function BengaluruRoutes() {
   const [busCapacity, setBusCapacity] = useState<number>(DEFAULT_BUS_CAPACITY);
   const [availableReserve, setAvailableReserve] = useState<number | null>(null);
   const [busBudget, setBusBudget] = useState<number>(1);
+  const [stopWaitMin, setStopWaitMin] = useState<Record<string, number>>({});
+  const [longWaitPriority, setLongWaitPriority] = useState<boolean>(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -342,14 +346,26 @@ export default function BengaluruRoutes() {
   }, [backendKey]);
 
   const usingBackend = backendResult?.key === backendKey;
-  const best = usingBackend ? backendResult.best : localBest;
-  const ranked = usingBackend ? backendResult.ranked : localRanked;
+  const rawRanked = usingBackend ? backendResult.ranked : localRanked;
+  const selection = selectBestRoute(rawRanked, {
+    crowd,
+    capacity: busCapacity,
+    budget: busBudget,
+    availableReserve,
+    longWaitPriority,
+    stopWaitMin,
+    longWaitThresholdMin: LONG_WAIT_THRESHOLD_MIN,
+  });
+  const best = selection.winner?.result ?? (usingBackend ? backendResult.best : localBest);
+  const ranked = selection.ranked.map((entry) => entry.result);
   const originalResult = useMemo(
     () => (options.length ? searchServiceGraph(options, crowd, [], effectiveSpeeds) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [options, crowd, backendKey],
   );
-  const result = ranked.find((entry) => entry.route === alternative) ?? best ?? undefined;
+  const result = selection.canDispatch
+    ? ranked.find((entry) => entry.route === alternative) ?? best ?? undefined
+    : undefined;
   const selected = result?.route;
   const usedFallbackSpeed = selected ? fallbackPoints.has(samplePoint(selected)) : false;
   const stops = [...new Set(options.flatMap((r) => r.stops.slice(0, -1)))].filter((s) => s !== to).sort();
@@ -554,15 +570,46 @@ export default function BengaluruRoutes() {
               />
             </label>
             <label className="lr-field">
+              Waiting minutes at this stop (simulated): {stopWaitMin[pickup] || 0} min
+              <input
+                type="number"
+                min="0"
+                max="180"
+                value={stopWaitMin[pickup] || 0}
+                onChange={(e) =>
+                  setStopWaitMin({
+                    ...stopWaitMin,
+                    [pickup]: Math.max(0, Math.min(180, Math.floor(Number(e.target.value) || 0))),
+                  })
+                }
+              />
+            </label>
+            <label className="lr-field">
               Bus budget (max buses to send)
               <input
                 type="number"
-                min="1"
+                min="0"
                 max="50"
                 value={busBudget}
-                onChange={(e) => setBusBudget(Math.max(1, Math.min(50, Math.floor(Number(e.target.value) || 1))))}
+                onChange={(e) => setBusBudget(Math.max(0, Math.min(50, Math.floor(Number(e.target.value) || 0))))}
               />
             </label>
+            <details className="lr-details" style={{ marginTop: '0.4rem' }}>
+              <summary>Long-wait priority (simulated)</summary>
+              <label className="lr-toggle" style={{ marginTop: '0.35rem' }}>
+                <input
+                  type="checkbox"
+                  checked={longWaitPriority}
+                  onChange={(e) => setLongWaitPriority(e.target.checked)}
+                />
+                <span>
+                  Prioritize stops waiting over {LONG_WAIT_THRESHOLD_MIN} min (simulated)
+                </span>
+              </label>
+              <p className="lr-help" style={{ marginTop: '0.25rem', marginBottom: 0 }}>
+                Planner has no live waiting times; uses the simulated minutes entered per stop above (default 0 min).
+              </p>
+            </details>
           </section>
 
           <section className="lr-card">
@@ -768,7 +815,13 @@ export default function BengaluruRoutes() {
 
         {/* Right column: Answer hero + 4 tiles + comparison bars + yellow note */}
         <aside className="lr-col-answer" aria-label="Recommended service" aria-live="polite">
-          {selected && result ? (() => {
+          {!selection.canDispatch ? (
+            <section className="lr-hero lr-hero--warn" data-testid="cannot-dispatch-card">
+              <div className="lr-hero-eyebrow">Cannot dispatch</div>
+              <h2>No buses assigned</h2>
+              <p>{selection.cannotDispatchReason}</p>
+            </section>
+          ) : selected && result ? (() => {
             const allocation = computeBusAllocation(result.people, busCapacity, busBudget, availableReserve);
             return (
             <>
@@ -786,7 +839,7 @@ export default function BengaluruRoutes() {
                   {allocation.waiting > 0
                     ? ` (${allocation.waiting} waiting: ${allocation.boarded} board, ${allocation.remaining} remain)`
                     : ''}
-                  . Limiting factor: {allocation.limitingFactor}. {reasonSentence}
+                  . Limiting factor: {allocation.limitingFactor}. {result === best ? selection.sentence : reasonSentence}
                 </p>
               </section>
 

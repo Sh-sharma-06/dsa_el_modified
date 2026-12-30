@@ -373,3 +373,170 @@ export function rankServiceRoutes(
     })
     .sort((a, b) => b.people - a.people || a.g - b.g);
 }
+
+export const LONG_WAIT_THRESHOLD_MIN = 20;
+
+export interface RouteSelectionOptions {
+  crowd: Record<string, number>;
+  capacity?: number;
+  budget: number;
+  availableReserve: number | null;
+  longWaitPriority?: boolean;
+  stopWaitMin?: Record<string, number>;
+  longWaitThresholdMin?: number;
+}
+
+export interface RankedRouteChoice {
+  result: RouteSearchResult;
+  allocation: BusAllocation;
+  served: number;
+  maxWaitMin: number;
+  overWaitThreshold: boolean;
+  longestWaitStop: string | null;
+}
+
+export interface RouteSelection {
+  canDispatch: boolean;
+  cannotDispatchReason: string | null;
+  ranked: RankedRouteChoice[];
+  winner: RankedRouteChoice | null;
+  longWaitChangedAnswer: boolean;
+  sentence: string;
+}
+
+function compareByServedThenTime(a: RankedRouteChoice, b: RankedRouteChoice): number {
+  return (
+    b.served - a.served ||
+    a.result.g - b.result.g ||
+    a.result.route.service.localeCompare(b.result.route.service)
+  );
+}
+
+function compareWithLongWait(a: RankedRouteChoice, b: RankedRouteChoice): number {
+  if (a.overWaitThreshold !== b.overWaitThreshold) {
+    return a.overWaitThreshold ? -1 : 1;
+  }
+  if (a.overWaitThreshold && b.overWaitThreshold && Math.abs(a.maxWaitMin - b.maxWaitMin) > 1e-6) {
+    return b.maxWaitMin - a.maxWaitMin;
+  }
+  return compareByServedThenTime(a, b);
+}
+
+/**
+ * Selects the best route from unblocked candidates using:
+ *   1. Exclude routes when nothing can be dispatched (budget 0 or reserve 0).
+ *   2. Optionally prioritize routes covering pickup stops waiting > threshold (simulated).
+ *   3. Most passengers served within (assigned buses * capacity). Destination B is excluded.
+ *   4. Shortest traffic-adjusted travel time, then service name for deterministic ties.
+ */
+export function selectBestRoute(
+  candidates: RouteSearchResult[],
+  options: RouteSelectionOptions,
+): RouteSelection {
+  const cap = Math.max(1, Math.floor(options.capacity ?? DEFAULT_BUS_CAPACITY));
+  const safeBudget = Math.max(0, Math.floor(options.budget));
+  const knownReserve =
+    options.availableReserve === null || !Number.isFinite(options.availableReserve)
+      ? null
+      : Math.max(0, Math.floor(options.availableReserve));
+  const threshold = options.longWaitThresholdMin ?? LONG_WAIT_THRESHOLD_MIN;
+  const stopWaitMin = options.stopWaitMin ?? {};
+  const longWaitOn = Boolean(options.longWaitPriority);
+
+  const enriched: RankedRouteChoice[] = candidates.map((result) => {
+    const pickupStops = [...new Set(result.route.stops.slice(0, -1))];
+    const waiting = countRoutePassengers(result.route.stops, options.crowd);
+    const allocation = computeBusAllocation(waiting, cap, safeBudget, knownReserve);
+    let maxWaitMin = 0;
+    let longestWaitStop: string | null = null;
+    for (const stop of pickupStops) {
+      if ((options.crowd[stop] || 0) <= 0) continue;
+      const w = Math.max(0, stopWaitMin[stop] ?? 0);
+      if (w > maxWaitMin) {
+        maxWaitMin = w;
+        longestWaitStop = stop;
+      }
+    }
+    return {
+      result,
+      allocation,
+      served: allocation.boarded,
+      maxWaitMin,
+      overWaitThreshold: maxWaitMin > threshold,
+      longestWaitStop,
+    };
+  });
+
+  if (candidates.length === 0) {
+    return {
+      canDispatch: false,
+      cannotDispatchReason: 'No unblocked route connects the selected stops.',
+      ranked: [],
+      winner: null,
+      longWaitChangedAnswer: false,
+      sentence: 'No unblocked route connects the selected stops.',
+    };
+  }
+
+  if (safeBudget === 0) {
+    const ranked = [...enriched].sort(compareByServedThenTime);
+    return {
+      canDispatch: false,
+      cannotDispatchReason: 'Nothing can be dispatched because the bus budget is 0.',
+      ranked,
+      winner: null,
+      longWaitChangedAnswer: false,
+      sentence: 'Nothing can be dispatched because the bus budget is 0.',
+    };
+  }
+
+  if (knownReserve === 0) {
+    const ranked = [...enriched].sort(compareByServedThenTime);
+    return {
+      canDispatch: false,
+      cannotDispatchReason: 'Nothing can be dispatched because 0 reserve buses are available.',
+      ranked,
+      winner: null,
+      longWaitChangedAnswer: false,
+      sentence: 'Nothing can be dispatched because 0 reserve buses are available.',
+    };
+  }
+
+  const normalRanked = [...enriched].sort(compareByServedThenTime);
+  const ranked = longWaitOn ? [...enriched].sort(compareWithLongWait) : normalRanked;
+  const winner = ranked[0];
+  const normalWinner = normalRanked[0];
+  const longWaitChangedAnswer =
+    longWaitOn && winner.result.route.service !== normalWinner.result.route.service;
+
+  const runnerUp = ranked[1] ?? null;
+  const busesLabel = `${winner.allocation.assigned} ${winner.allocation.assigned === 1 ? 'bus' : 'buses'}`;
+  const offlineSuffix =
+    knownReserve === null ? ' (fleet availability unknown)' : '';
+
+  let sentence: string;
+  if (winner.allocation.waiting === 0) {
+    sentence = `Choose ${winner.result.route.service} (${winner.result.g.toFixed(1)} min). No waiting passengers entered yet${offlineSuffix}.`;
+  } else if (longWaitChangedAnswer && winner.longestWaitStop) {
+    sentence = `Choose ${winner.result.route.service} (${winner.served} served, ${winner.result.g.toFixed(1)} min). Long-wait priority (simulated) switched from ${normalWinner.result.route.service} because ${winner.longestWaitStop} has waited ${winner.maxWaitMin.toFixed(0)} min (over ${threshold} min)${offlineSuffix}.`;
+  } else if (runnerUp && winner.served > runnerUp.served) {
+    const extra = winner.served - runnerUp.served;
+    sentence = `Choose ${winner.result.route.service}. It picks up ${winner.served} with ${busesLabel} (${extra} more than ${runnerUp.result.route.service})${offlineSuffix}.`;
+  } else if (runnerUp && winner.served === runnerUp.served && Math.abs(runnerUp.result.g - winner.result.g) > 0.05) {
+    const saved = runnerUp.result.g - winner.result.g;
+    sentence = `Choose ${winner.result.route.service}. Both pick up ${winner.served} with ${busesLabel}, and ${winner.result.route.service} saves ${saved.toFixed(saved % 1 === 0 ? 0 : 1)} minutes${offlineSuffix}.`;
+  } else if (runnerUp && winner.served === runnerUp.served) {
+    sentence = `Choose ${winner.result.route.service} (tied with ${runnerUp.result.route.service} at ${winner.served} served and ${winner.result.g.toFixed(1)} min)${offlineSuffix}.`;
+  } else {
+    sentence = `Choose ${winner.result.route.service}. It picks up ${winner.served} of ${winner.allocation.waiting} waiting with ${busesLabel} in ${winner.result.g.toFixed(1)} min${offlineSuffix}.`;
+  }
+
+  return {
+    canDispatch: true,
+    cannotDispatchReason: null,
+    ranked,
+    winner,
+    longWaitChangedAnswer,
+    sentence,
+  };
+}
