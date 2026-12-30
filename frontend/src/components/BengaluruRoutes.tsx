@@ -27,9 +27,13 @@ import {
   type DropoffMode,
 } from './DispatchPlanPreview';
 import {
+  buildDrawnMapLegend,
   CandidateRouteLegend,
-  routeColorForIndex,
+  getRouteLineStyle,
+  getStopDotColor,
+  MAP_ROUTE_COLORS,
   type CandidateLegendEntry,
+  type RouteLineRole,
 } from './CandidateRouteLegend';
 import { RouteLinkedListBar } from './RouteLinkedListBar';
 import { HowItWorksStrip } from './HowItWorksStrip';
@@ -669,11 +673,25 @@ export default function BengaluruRoutes({
                       {selection.ranked
                         .filter((entry) => entry.result.route !== selected)
                         .slice(0, 6)
-                        .map((entry, idx) => (
-                          <li key={idx}>
-                            {entry.result.route.service}: {entry.served} served · {entry.result.g.toFixed(1)} min
-                          </li>
-                        ))}
+                        .map((entry, idx) => {
+                          const s = getRouteLineStyle('other', idx);
+                          return (
+                            <li key={idx} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                              <span
+                                aria-hidden="true"
+                                style={{
+                                  display: 'inline-block',
+                                  width: '14px',
+                                  borderTop: `3px dashed ${s.color}`,
+                                  flexShrink: 0,
+                                }}
+                              />
+                              <span>
+                                {entry.result.route.service}: {entry.served} served · {entry.result.g.toFixed(1)} min
+                              </span>
+                            </li>
+                          );
+                        })}
                       {selection.ranked.length <= 1 && <li>No other eligible paths.</li>}
                     </ul>
                   </div>
@@ -919,20 +937,53 @@ export default function BengaluruRoutes({
                 Show original path
               </label>
             )}
-            <div className="lr-map-legend" aria-label="Map legend">
-              {blocks.length > 0 && showOriginalPath && (
-                <span className="lr-legend-item">
-                  <i className="lr-swatch-line lr-swatch-line--orange" /> Original
-                </span>
-              )}
-              <span className="lr-legend-item">
-                <i className="lr-swatch-line lr-swatch-line--blue" /> {blocks.length > 0 ? 'New path' : 'Route'}
-              </span>
-              {blocks.length > 0 && (
-                <span className="lr-legend-item">
-                  <i className="lr-swatch-line lr-swatch-line--red" /> Blocked road
-                </span>
-              )}
+            <div className="lr-map-legend" aria-label="Map legend" data-testid="map-drawn-legend">
+              {(() => {
+                const unblockedSet = new Set(selection.ranked.map((r) => r.result.route));
+                const winnerRoute = selection.canDispatch ? (selection.winner?.result.route ?? null) : null;
+                const origRoute =
+                  blocks.length > 0 && showOriginalPath && originalResult && originalResult.route !== winnerRoute
+                    ? originalResult.route
+                    : null;
+                let otherIdx = 0;
+                const items: Array<{ key: string; service: string; role: RouteLineRole; color: string; dashed: boolean; weight: number }> = [];
+                if (origRoute) {
+                  const st = getRouteLineStyle('original');
+                  items.push({ key: 'original', service: origRoute.service, role: 'original', color: st.color, dashed: Boolean(st.dashArray), weight: st.weight });
+                }
+                for (let idx = 0; idx < options.length; idx++) {
+                  const route = options[idx];
+                  if (route === origRoute) continue;
+                  const isRec = route === winnerRoute;
+                  const isBlocked = !unblockedSet.has(route) && blocks.length > 0;
+                  const role: RouteLineRole = isRec ? 'recommended' : isBlocked ? 'blocked' : 'other';
+                  const st = getRouteLineStyle(role, role === 'recommended' ? 0 : otherIdx++);
+                  items.push({ key: `opt-${idx}`, service: route.service, role, color: st.color, dashed: Boolean(st.dashArray), weight: st.weight });
+                }
+                // Put recommended first or keep clear order, and blocked road last.
+                const hasBlockedSeg = blocks.some((b) => b.segmentPath && b.segmentPath.length >= 2);
+                const legendItems = buildDrawnMapLegend(items, hasBlockedSeg);
+                return legendItems.map((item) => (
+                  <span
+                    key={item.key}
+                    className="lr-legend-item"
+                    data-testid={`map-legend-${item.key}`}
+                    data-color={item.color}
+                    data-dashed={item.dashed ? 'true' : 'false'}
+                  >
+                    <i
+                      aria-hidden="true"
+                      style={{
+                        display: 'inline-block',
+                        width: '18px',
+                        height: 0,
+                        borderTop: `${Math.min(4, Math.max(2, item.weight - 1))}px ${item.dashed ? 'dashed' : 'solid'} ${item.color}`,
+                      }}
+                    />
+                    {item.label}
+                  </span>
+                ));
+              })()}
             </div>
           </div>
           <div className="lr-map-frame">
@@ -975,90 +1026,105 @@ export default function BengaluruRoutes({
                   }
                 }}
               />
-              {/* Draw order: 1. Original (dashed orange), 2. Unselected candidates (blocked dashed), 3. Selected/recommended on top (thick), 4. Blocked road segments */}
-              {blocks.length > 0 && showOriginalPath && originalResult && (
-                <Polyline
-                  positions={originalResult.route.path}
-                  pathOptions={{ color: '#ea580c', weight: 5, dashArray: '10 8', opacity: 0.7 }}
-                />
-              )}
+              {/* Draw order: 1. Other candidates (thinner dashed purple/teal/pink), 2. Original (dashed orange), 3. Recommended/selected (solid blue on top), 4. Blocked road (solid red above all) */}
               {(() => {
-                const unblockedMap = new Map(selection.ranked.map((r) => [r.result.route, r]));
-                const winnerRoute = selection.winner?.result.route ?? null;
+                const unblockedSet = new Set(selection.ranked.map((r) => r.result.route));
+                const winnerRoute = selection.canDispatch ? (selection.winner?.result.route ?? null) : null;
+                const origRoute =
+                  blocks.length > 0 && showOriginalPath && originalResult && originalResult.route !== winnerRoute
+                    ? originalResult.route
+                    : null;
+                let otherIdx = 0;
                 const drawItems = options.map((route, idx) => {
-                  const rankedEntry = unblockedMap.get(route);
-                  const blocked = !rankedEntry && blocks.length > 0;
-                  const isSelected = route === selected;
-                  const isRecommended = route === winnerRoute && selection.canDispatch;
-                  return {
-                    idx,
-                    route,
-                    color: routeColorForIndex(idx),
-                    blocked,
-                    isSelected,
-                    isRecommended,
-                  };
+                  const isRecommended = route === winnerRoute;
+                  const isOriginal = route === origRoute;
+                  const isBlocked = !unblockedSet.has(route) && blocks.length > 0;
+                  const role: RouteLineRole = isRecommended
+                    ? 'recommended'
+                    : isOriginal
+                      ? 'original'
+                      : isBlocked
+                        ? 'blocked'
+                        : 'other';
+                  const style = getRouteLineStyle(
+                    role,
+                    role === 'recommended' || role === 'original' ? 0 : otherIdx++,
+                  );
+                  return { idx, route, role, style };
                 });
-                // Non-selected first, selected last so it is always brought to the front.
-                const ordered = [
-                  ...drawItems.filter((item) => !item.isSelected),
-                  ...drawItems.filter((item) => item.isSelected),
-                ];
-                return ordered.map((item) => (
-                  <Polyline
-                    key={`cand-${item.idx}-${item.isSelected ? 'sel' : 'bg'}`}
-                    positions={item.route.path}
-                    pathOptions={{
-                      color: item.color,
-                      weight: item.isSelected ? (item.isRecommended ? 7 : 6) : item.blocked ? 3 : 4,
-                      dashArray: item.blocked ? '8 8' : undefined,
-                      opacity: item.isSelected ? 1 : item.blocked ? 0.65 : 0.6,
-                    }}
-                    eventHandlers={{
-                      click: () => {
-                        if (!item.blocked) {
-                          setAlternative(item.route === winnerRoute ? null : item.route);
-                          setPreview(null);
-                        }
-                      },
-                    }}
-                  >
-                    {item.isRecommended && (
-                      <Tooltip sticky>
-                        <strong>Recommended</strong>: {item.route.service}
-                      </Tooltip>
+
+                const others = drawItems.filter((item) => item.role === 'other' || item.role === 'blocked');
+                const originals = drawItems.filter((item) => item.role === 'original');
+                const recommendeds = drawItems.filter((item) => item.role === 'recommended');
+                const ordered = [...others, ...originals, ...recommendeds];
+
+                const recommendedStops = new Set<string>(winnerRoute?.stops ?? []);
+                const routeColorsByStop = new Map<string, string[]>();
+                for (const item of ordered) {
+                  for (const stopName of item.route.stops) {
+                    const list = routeColorsByStop.get(stopName);
+                    if (list) list.push(item.style.color);
+                    else routeColorsByStop.set(stopName, [item.style.color]);
+                  }
+                }
+
+                return (
+                  <>
+                    {ordered.map((item) => (
+                      <Polyline
+                        key={`cand-${item.idx}-${item.role}`}
+                        positions={item.route.path}
+                        pathOptions={{
+                          color: item.style.color,
+                          weight: item.style.weight,
+                          dashArray: item.style.dashArray,
+                          opacity: item.style.opacity,
+                        }}
+                        eventHandlers={{
+                          click: () => {
+                            if (item.role !== 'blocked') {
+                              setAlternative(item.route === winnerRoute ? null : item.route);
+                              setPreview(null);
+                            }
+                          },
+                        }}
+                      >
+                        <Tooltip sticky>
+                          <strong>{item.route.service}</strong> ({item.style.roleLabel})
+                        </Tooltip>
+                      </Polyline>
+                    ))}
+                    {blocks.map((b) =>
+                      b.segmentPath && b.segmentPath.length >= 2 ? (
+                        <Polyline
+                          key={'seg-' + b.point.join(',')}
+                          positions={b.segmentPath}
+                          pathOptions={{ color: MAP_ROUTE_COLORS.blockedRoad, weight: 8, opacity: 1 }}
+                        />
+                      ) : null,
                     )}
-                    {item.blocked && (
-                      <Tooltip sticky>
-                        <strong>Blocked</strong>: {item.route.service}
-                      </Tooltip>
-                    )}
-                    {!item.isRecommended && !item.blocked && (
-                      <Tooltip sticky>{item.route.service}</Tooltip>
-                    )}
-                  </Polyline>
-                ));
+                    {displayed.map((s) => {
+                      const dotColor = getStopDotColor(s.name, recommendedStops, routeColorsByStop);
+                      return (
+                        <CircleMarker
+                          key={s.name}
+                          center={s.position}
+                          radius={5}
+                          pathOptions={{ color: '#ffffff', weight: 1.5, fillColor: dotColor, fillOpacity: 1 }}
+                        >
+                          <Tooltip key={showLabels ? 'perm' : 'hover'} permanent={showLabels} direction="bottom">
+                            <strong>{s.name}</strong>
+                            <br />
+                            {crowd[s.name] || 0} waiting{mode === 'scenario' ? ' (scenario)' : ''}
+                          </Tooltip>
+                        </CircleMarker>
+                      );
+                    })}
+                  </>
+                );
               })()}
-              {blocks.map((b) =>
-                b.segmentPath && b.segmentPath.length >= 2 ? (
-                  <Polyline
-                    key={'seg-' + b.point.join(',')}
-                    positions={b.segmentPath}
-                    pathOptions={{ color: '#dc2626', weight: 8, opacity: 0.95 }}
-                  />
-                ) : null,
-              )}
-              {displayed.map((s) => (
-                <CircleMarker key={s.name} center={s.position} radius={5} pathOptions={{ color: '#933c00', fillOpacity: 1 }}>
-                  <Tooltip key={showLabels ? 'perm' : 'hover'} permanent={showLabels} direction="bottom">
-                    <strong>{s.name}</strong>
-                    <br />
-                    {crowd[s.name] || 0} waiting{mode === 'scenario' ? ' (scenario)' : ''}
-                  </Tooltip>
-                </CircleMarker>
-              ))}
               {blocks.map((b) => (
-                <CircleMarker key={b.point.join(',')} center={b.point} radius={7} pathOptions={{ color: '#dc2626', fillColor: '#dc2626', fillOpacity: 1 }}>
+                <CircleMarker key={b.point.join(',')} center={b.point} radius={7} pathOptions={{ color: MAP_ROUTE_COLORS.blockedRoad, fillColor: MAP_ROUTE_COLORS.blockedRoad, fillOpacity: 1 }}>
                   <Tooltip permanent direction="top">
                     <strong>Road blocked</strong>: {b.label} · {b.km.toFixed(2)} km
                   </Tooltip>
@@ -1075,7 +1141,17 @@ export default function BengaluruRoutes({
                 </>
               )}
               {selected && (() => {
-                const routeColor = routeColorForIndex(options.indexOf(selected));
+                const winnerRoute = selection.canDispatch ? (selection.winner?.result.route ?? null) : null;
+                const origRoute =
+                  blocks.length > 0 && showOriginalPath && originalResult && originalResult.route !== winnerRoute
+                    ? originalResult.route
+                    : null;
+                const routeColor =
+                  selected === winnerRoute
+                    ? MAP_ROUTE_COLORS.recommended
+                    : selected === origRoute
+                      ? MAP_ROUTE_COLORS.original
+                      : getRouteLineStyle('other', Math.max(0, options.indexOf(selected))).color;
                 const pathPts = selected.path;
                 const stride = Math.max(1, Math.floor(pathPts.length / 8));
                 const arrowIndices: number[] = [];
@@ -1153,30 +1229,53 @@ export default function BengaluruRoutes({
               )}
             </MapContainer>
           </div>
-          {selected && (
-            <RouteLinkedListBar
-              stops={selected.stops}
-              activeNodeIndex={activeNodeIndex}
-              onSelectNode={setActiveNodeIndex}
-              color={routeColorForIndex(options.indexOf(selected))}
-            />
-          )}
+          {selected && (() => {
+            const winnerRoute = selection.canDispatch ? (selection.winner?.result.route ?? null) : null;
+            const origRoute =
+              blocks.length > 0 && showOriginalPath && originalResult && originalResult.route !== winnerRoute
+                ? originalResult.route
+                : null;
+            const selColor =
+              selected === winnerRoute
+                ? MAP_ROUTE_COLORS.recommended
+                : selected === origRoute
+                  ? MAP_ROUTE_COLORS.original
+                  : getRouteLineStyle('other', Math.max(0, options.indexOf(selected))).color;
+            return (
+              <RouteLinkedListBar
+                stops={selected.stops}
+                activeNodeIndex={activeNodeIndex}
+                onSelectNode={setActiveNodeIndex}
+                color={selColor}
+              />
+            );
+          })()}
           {options.length > 0 && (() => {
             const unblockedMap = new Map(selection.ranked.map((r) => [r.result.route, r]));
-            const winnerRoute = selection.winner?.result.route ?? null;
+            const winnerRoute = selection.canDispatch ? (selection.winner?.result.route ?? null) : null;
+            const origRoute =
+              blocks.length > 0 && showOriginalPath && originalResult && originalResult.route !== winnerRoute
+                ? originalResult.route
+                : null;
+            let otherIdx = 0;
             const legendEntries: CandidateLegendEntry[] = [
               ...selection.ranked.map((entry) => {
                 const idx = options.indexOf(entry.result.route);
+                const isRec = entry.result.route === winnerRoute;
+                const isOrig = entry.result.route === origRoute;
+                const role: RouteLineRole = isRec ? 'recommended' : isOrig ? 'original' : 'other';
+                const st = getRouteLineStyle(role, isRec || isOrig ? 0 : otherIdx++);
                 return {
                   key: String(idx),
                   route: entry.result.route,
-                  color: routeColorForIndex(idx),
+                  color: st.color,
+                  dashed: Boolean(st.dashArray),
                   estimatedMin: entry.result.g,
                   km: entry.result.route.km,
                   served: entry.served,
                   waiting: entry.allocation.waiting,
                   busesToClear: entry.allocation.required,
-                  recommended: selection.canDispatch && entry.result.route === winnerRoute,
+                  recommended: isRec,
                   blocked: false,
                   assumedSpeed: fallbackPoints.has(samplePoint(entry.result.route)),
                 };
@@ -1185,11 +1284,15 @@ export default function BengaluruRoutes({
                 .filter((route) => !unblockedMap.has(route) && blocks.length > 0)
                 .map((route) => {
                   const idx = options.indexOf(route);
+                  const isOrig = route === origRoute;
+                  const role: RouteLineRole = isOrig ? 'original' : 'blocked';
+                  const st = getRouteLineStyle(role, isOrig ? 0 : otherIdx++);
                   const waiting = countRoutePassengers(route.stops, crowd);
                   return {
                     key: String(idx),
                     route,
-                    color: routeColorForIndex(idx),
+                    color: st.color,
+                    dashed: Boolean(st.dashArray),
                     estimatedMin: null,
                     km: route.km,
                     served: 0,
@@ -1334,29 +1437,42 @@ export default function BengaluruRoutes({
                 <section className="lr-card">
                   <h2 className="lr-card-title">Why this one?</h2>
                   <div className="lr-bars">
-                    {ranked.slice(0, 6).map((entry) => {
-                      const isBest = entry.route === best?.route;
-                      const widthPct =
-                        totalCrowd > 0
-                          ? Math.max(6, Math.round((entry.people / maxPeople) * 100))
-                          : Math.max(6, Math.round((entry.g / maxTime) * 100));
-                      return (
-                        <div key={options.indexOf(entry.route)} className="lr-bar-row">
-                          <div className="lr-bar-head">
-                            <strong>{entry.route.service}</strong>
-                            <span>
-                              {entry.people} pax · {entry.g.toFixed(1)} min
-                            </span>
+                    {(() => {
+                      const winnerRoute = selection.canDispatch ? (selection.winner?.result.route ?? null) : null;
+                      const origRoute =
+                        blocks.length > 0 && showOriginalPath && originalResult && originalResult.route !== winnerRoute
+                          ? originalResult.route
+                          : null;
+                      let otherIdx = 0;
+                      return ranked.slice(0, 6).map((entry) => {
+                        const isBest = entry.route === winnerRoute;
+                        const isOrig = entry.route === origRoute;
+                        const barStyle = getRouteLineStyle(
+                          isBest ? 'recommended' : isOrig ? 'original' : 'other',
+                          isBest || isOrig ? 0 : otherIdx++,
+                        );
+                        const widthPct =
+                          totalCrowd > 0
+                            ? Math.max(6, Math.round((entry.people / maxPeople) * 100))
+                            : Math.max(6, Math.round((entry.g / maxTime) * 100));
+                        return (
+                          <div key={options.indexOf(entry.route)} className="lr-bar-row">
+                            <div className="lr-bar-head">
+                              <strong>{entry.route.service}</strong>
+                              <span>
+                                {entry.people} pax · {entry.g.toFixed(1)} min
+                              </span>
+                            </div>
+                            <div className="lr-bar-track">
+                              <div
+                                className={`lr-bar-fill ${isBest ? 'lr-bar-fill--best' : ''}`}
+                                style={{ width: `${widthPct}%`, backgroundColor: barStyle.color }}
+                              />
+                            </div>
                           </div>
-                          <div className="lr-bar-track">
-                            <div
-                              className={`lr-bar-fill ${isBest ? 'lr-bar-fill--best' : ''}`}
-                              style={{ width: `${widthPct}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      });
+                    })()}
                   </div>
                   {ranked.length === 1 && (
                     <p className="lr-help" style={{ marginTop: '0.5rem', marginBottom: 0 }}>
@@ -1432,7 +1548,14 @@ export default function BengaluruRoutes({
                 )}
                 <details
                   className="lr-details"
-                  style={{ borderLeft: `4px solid ${routeColorForIndex(options.indexOf(selected))}`, paddingLeft: '0.5rem' }}
+                  style={{
+                    borderLeft: `4px solid ${
+                      selected === (selection.canDispatch ? selection.winner?.result.route : null)
+                        ? MAP_ROUTE_COLORS.recommended
+                        : getRouteLineStyle('other', Math.max(0, options.indexOf(selected))).color
+                    }`,
+                    paddingLeft: '0.5rem',
+                  }}
                 >
                   <summary>
                     Stops along selected path ({selected.stops.length})

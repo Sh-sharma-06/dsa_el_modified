@@ -1,25 +1,142 @@
 import { useState } from 'react';
 import type { RouteService } from '../lib/routeGraph';
 
-export const ROUTE_COLORS = [
-  '#095db3', // blue
+/** Single source of truth for all Crowd planner map/legend/table/pathway colors. */
+export const MAP_ROUTE_COLORS = {
+  recommended: '#095db3', // solid blue
+  original: '#ea580c', // dashed orange
+  blockedRoad: '#dc2626', // solid red (drawn above all routes)
+} as const;
+
+/** Other candidate routes cycle through these colours — never blue, orange, or red. */
+export const OTHER_ROUTE_COLORS = [
+  '#7b2cbf', // purple
   '#0f766e', // teal
-  '#7c3aed', // violet
-  '#b45309', // amber
-  '#be185d', // pink
-  '#0369a1', // sky
-  '#4d7c0f', // olive
-  '#4338ca', // indigo
+  '#c2255c', // pink
 ] as const;
 
-export function routeColorForIndex(index: number): string {
-  return ROUTE_COLORS[((index % ROUTE_COLORS.length) + ROUTE_COLORS.length) % ROUTE_COLORS.length];
+export type RouteLineRole = 'recommended' | 'original' | 'other' | 'blocked';
+
+export interface RouteLineStyle {
+  role: RouteLineRole;
+  color: string;
+  weight: number;
+  dashArray?: string;
+  opacity: number;
+  roleLabel: string;
+}
+
+export function otherRouteColorForIndex(otherIndex: number): string {
+  const safe = ((otherIndex % OTHER_ROUTE_COLORS.length) + OTHER_ROUTE_COLORS.length) % OTHER_ROUTE_COLORS.length;
+  return OTHER_ROUTE_COLORS[safe];
+}
+
+export function getRouteLineStyle(role: RouteLineRole, otherIndex = 0): RouteLineStyle {
+  if (role === 'recommended') {
+    return {
+      role,
+      color: MAP_ROUTE_COLORS.recommended,
+      weight: 7,
+      dashArray: undefined,
+      opacity: 1,
+      roleLabel: 'recommended',
+    };
+  }
+  if (role === 'original') {
+    return {
+      role,
+      color: MAP_ROUTE_COLORS.original,
+      weight: 5,
+      dashArray: '10 8',
+      opacity: 0.9,
+      roleLabel: 'original',
+    };
+  }
+  if (role === 'blocked') {
+    return {
+      role,
+      color: otherRouteColorForIndex(otherIndex),
+      weight: 3,
+      dashArray: '6 6',
+      opacity: 0.65,
+      roleLabel: 'other option (blocked)',
+    };
+  }
+  return {
+    role,
+    color: otherRouteColorForIndex(otherIndex),
+    weight: 3,
+    dashArray: '6 6',
+    opacity: 0.8,
+    roleLabel: 'other option',
+  };
+}
+
+export interface DrawnMapLegendItem {
+  key: string;
+  label: string;
+  color: string;
+  dashed: boolean;
+  weight: number;
+  role: RouteLineRole | 'blocked_road';
+}
+
+export function buildDrawnMapLegend(
+  drawnRoutes: Array<{ key: string; service: string; role: RouteLineRole; color: string; dashed: boolean; weight: number }>,
+  hasBlockedRoad: boolean,
+): DrawnMapLegendItem[] {
+  const items: DrawnMapLegendItem[] = drawnRoutes.map((r) => ({
+    key: r.key,
+    label:
+      r.role === 'recommended'
+        ? `${r.service} (recommended)`
+        : r.role === 'original'
+          ? `${r.service} (original)`
+          : r.role === 'blocked'
+            ? `${r.service} (other option, blocked)`
+            : `${r.service} (other option)`,
+    color: r.color,
+    dashed: r.dashed,
+    weight: r.weight,
+    role: r.role,
+  }));
+  if (hasBlockedRoad) {
+    items.push({
+      key: 'blocked-road',
+      label: 'Blocked road',
+      color: MAP_ROUTE_COLORS.blockedRoad,
+      dashed: false,
+      weight: 6,
+      role: 'blocked_road',
+    });
+  }
+  return items;
+}
+
+/**
+ * Stop dots take the colour of their route.
+ * A stop shared by multiple drawn routes takes the recommended route's colour.
+ */
+export function getStopDotColor(
+  stopName: string,
+  recommendedStops: Set<string>,
+  routeColorsByStop: Map<string, string[]>,
+): string {
+  if (recommendedStops.has(stopName)) {
+    return MAP_ROUTE_COLORS.recommended;
+  }
+  const colors = routeColorsByStop.get(stopName);
+  if (colors && colors.length > 0) {
+    return colors[0];
+  }
+  return MAP_ROUTE_COLORS.recommended;
 }
 
 export interface CandidateLegendEntry {
   key: string;
   route: RouteService;
   color: string;
+  dashed: boolean;
   estimatedMin: number | null;
   km: number;
   served: number;
@@ -113,11 +230,14 @@ export function CandidateRouteLegend({
                     >
                       <span
                         aria-hidden="true"
+                        data-testid={`legend-swatch-${entry.key}`}
+                        data-color={entry.color}
+                        data-dashed={entry.dashed ? 'true' : 'false'}
                         style={{
                           display: 'inline-block',
                           width: '18px',
                           height: '0',
-                          borderTop: `${entry.recommended ? 4 : 3}px ${entry.blocked ? 'dashed' : 'solid'} ${entry.color}`,
+                          borderTop: `${entry.recommended ? 4 : 3}px ${entry.dashed ? 'dashed' : 'solid'} ${entry.color}`,
                           flexShrink: 0,
                         }}
                       />
