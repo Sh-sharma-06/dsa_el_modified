@@ -1,5 +1,7 @@
 # T8B paired policy evaluation
 
+> **Note:** All historical results and experiment configurations documented in this file were run with **60 seats per bus** (prior to the switch to the canonical **40-seat** capacity). The archived numbers are preserved unchanged.
+
 The metric is mean passenger wait in seconds, including passengers still waiting at the end of the simulation. Each paired difference subtracts the reference policy's wait for the same scenario and seed. A negative difference favors the policy being evaluated. A win, tie or loss describes that seed-level comparison. An interval excluding zero is marked **significant**; an interval containing zero is **inconclusive**. Intervals are individual 95% intervals without a multiple-comparison adjustment.
 
 ## Experiment configuration

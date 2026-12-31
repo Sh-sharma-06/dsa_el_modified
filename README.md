@@ -53,13 +53,15 @@ If no TomTom reading is available for a route in the Crowd planner, the planner 
 | Midpoint traffic speeds & closures | **REAL** (when key set) | TomTom Traffic Flow via C backend `GET /api/traffic/flow`; otherwise **18 km/h estimate** |
 | Crowd planner sliders | **USER INPUT** | Manual waiting counts per stop (not labeled simulated) |
 | Peak-hour crowd scenarios | **SIMULATED** | Wednesday queues in `peakCrowds.json` from BMTC schedules + synthetic training counts |
-| Fleet simulation, queues & drop-offs | **SIMULATED** | C11 discrete-event engine; all timeline drop-off counts are explicitly labeled simulated |
+| Fleet simulation, queues & drop-offs | **SIMULATED** | C11 discrete-event engine (`40` seats/bus default, exposed by `/api/config`); all drop-off counts are computed in C (`dispatch_step_stop`) with **Everyone rides to the destination** (`"none"`) as default, alongside `80% get off (rounded)`, `1 person gets off`, and `2 people get off` |
 | A* path choice & spare-bus advice | **LOGIC** | Lexicographic A* (`planner.c`), arrival-time seat filtering, multi-bus assignment (1–3), max-wait > 20 min toggle, bunching hold preview |
 | Dispatch replay | **SIMULATED** | Two isolated copies of the same scenario (same seed); never mutates live state |
 | CSV passenger-count import | **USER INPUT** | Validates `stop, direction, time, boardings` and compares against read-only synthetic demand |
 
 ## Key API Endpoints (Added/Updated)
 - `POST /api/planner/route` — Lexicographic A* route ranking using backend `Graph`, `Heap`, and `find_path`.
+- `POST /api/dispatch/preview` — Sequential planner-path dispatch preview computed in C (`dispatch_step_stop`, 40-seat default, drop-off modes `"none"` default, `"pct80"`, `"fixed1"`, `"fixed2"`). Never modifies the live simulation.
+- `POST /api/linkedlist/route` — Builds a real `LinkedList` (`backend/src/linkedlist.c`) from any planner path's stops and returns its head-to-tail traversal (`A (head) → ... → B (tail) → NULL`).
 - `GET /api/traffic/flow?point=<lat>,<lng>` — Server-side TomTom proxy (`speed`, `closed`).
 - `POST /api/replay/compare` — Isolated same-seed before-and-after dispatch replay (`baseline` vs `with_spare`).
 - `GET /api/bus/:id/timeline` — Per-bus stop-by-stop timeline (`onboard_before`, `got_off` simulated, `boarded`, `left_waiting`).

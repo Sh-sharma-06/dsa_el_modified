@@ -1,15 +1,15 @@
 # Live Operations Demo Script (`docs/DEMO.md`)
 
 ## Pre-Demo Launch
-Start the C backend with cached graph, fixed seed (`42`), paused clock, and explicit offline or live mode:
+Start the C backend inside `backend/` so `backend/.env` is read, on port `8080`, with fixed seed (`42`), no `--paused`, and explicit offline or live mode:
 ```bash
-# Terminal 1 (Backend, offline rehearsal or fallback)
-cd ~/transport
-backend/build/transport_server --port 8080 --data-dir data --seed 42 --paused --offline
+# Terminal 1 (Backend, inside backend/)
+cd backend
+./build/transport_server --port 8080 --data-dir ../data --seed 42 --offline
 ```
 ```bash
 # Terminal 2 (Frontend UI)
-cd ~/transport/frontend
+cd frontend
 npm run dev
 ```
 Open `http://localhost:5173`.
@@ -60,7 +60,7 @@ Open `http://localhost:5173`.
   - Fixed **Simulation Assumptions & Scope** disclaimer explicitly scoping results to simulated arrivals/demand.
 
 ### 9. Add a Crowd at a Hub & Run the Drill
-- **Clicks**: On the map, click a hub stop marker (e.g., **Khodays Circle** or **Kempegowda Bus Station**), enter `300` in **people to add now**, click **Add**, then click **Run crowd drill here**. In **Crowd lab**, keep the default settings (`This stop`, `300`, capacity `60`, `short`/`uniform`/`long`, max `8` buses, `30` min target) and click **Run drill**. Toggle **Clearance metric** between **Boarding cleared** and **Everyone delivered**.
+- **Clicks**: On the map, click a hub stop marker (e.g., **Khodays Circle** or **Kempegowda Bus Station**), enter `300` in **people to add now**, click **Add**, then click **Run crowd drill here**. In **Crowd lab**, keep the default settings (`This stop`, `300`, capacity `40`, `short`/`uniform`/`long`, max `8` buses, `30` min target) and click **Run drill**. Toggle **Clearance metric** between **Boarding cleared** and **Everyone delivered**.
 - **What the audience must see**:
   - The queue at the hub jumps by `300`; **Boarding cleared** shows identical times across `short`, `uniform`, and `long` with the flat-band explanatory note, plus the best/worst case sentence and fixed-fleet disclaimer.
   - Switching to **Everyone delivered** opens the shaded pattern band (`short` finishes earlier than `long`) and updates the sentence and recommended fleet markers.
@@ -96,6 +96,8 @@ In AI decisions enable nowcast and choose Live A*. Jump to 08:00 in Controls. In
 
 Use Roads to block a road between a pending bus move and its target route. Resume simulation so the bus reaches the reassignment point. In AI decisions select the newest matching move. If another entry is reachable, inspect its highlighted stop and A* search count. Cancellation requires every target entry to be unreachable; a single closure on a connected road network can produce a detour instead.
 
-### 14. Inspect the demand surge
+### 15. Crowd planner → Linked list → Fleet animated dispatch preview
+- **Clicks**: On **Crowd planner**, choose start and destination, adjust stop queues, **Bus budget**, and **Drop-off assumption** (**Everyone rides to the destination** default, `80% get off (rounded)`, `1 person gets off`, or `2 people get off`). Expand **Show full list** or click any node in the **Route linked list** bar (traversed from C `linkedlist.c`) to highlight it, its arrow, and its next stop on the map. Click **Apply this plan to fleet** to switch to **Fleet optimization**, then use **Play**, **Pause**, and **Restart** on the animated preview map.
+- **What the audience must see**: Route colours match the dynamic map key (`#095db3` solid recommended, `#ea580c` dashed original before closure, purple/teal/pink dashed other options, `#dc2626` solid blocked road). Both tabs display identical C-computed `required`, `served`, and `still_waiting` counts, and the animated preview bus stops at each stop's mapped coordinate while highlighting the matching table row.
 
 Advance through several 15-minute slices with nowcasting enabled. In AI decisions compare the surge stop's multiplier with the 1.0 reference line, then inspect its alpha and beta in the table. The largest deviations can be above or below forecast.
