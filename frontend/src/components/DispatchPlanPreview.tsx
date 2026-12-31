@@ -71,10 +71,26 @@ export interface AppliedDispatchPlan {
   stops: Array<{ name: string; waiting: number }>;
   /** Polyline coordinates of the selected BMTC planner path (preview only). */
   path?: LatLngTuple[];
+  /** Mapped coordinates for each stop in travel order (same length as stops). */
+  stopPositions?: Array<LatLngTuple | null>;
   budget: number;
   capacity: number;
   dropoffMode: DropoffMode;
   preview: DispatchPreviewResponse;
+}
+
+/** Places the preview bus at the named stop's mapped coordinate on the path. */
+export function resolveBusStopPosition(
+  plan: Pick<AppliedDispatchPlan, 'path' | 'stopPositions'>,
+  stopIdx: number,
+  stopCount: number,
+): LatLngTuple | null {
+  const mapped = plan.stopPositions?.[stopIdx];
+  if (mapped) return mapped;
+  const routePath = plan.path ?? [];
+  if (routePath.length < 2) return routePath[0] ?? null;
+  const fraction = stopCount > 1 ? stopIdx / (stopCount - 1) : 0;
+  return interpolatePathPoint(routePath, fraction);
 }
 
 function FitRouteBounds({ path }: { path: LatLngTuple[] }) {
@@ -188,11 +204,10 @@ export function DispatchPlanPreview({
     }
   }
 
-  const busFraction =
-    activeBus && activeBus.stops.length > 1
-      ? activeStopIdx / (activeBus.stops.length - 1)
-      : 0;
-  const busPosition = routePath.length >= 2 ? interpolatePathPoint(routePath, busFraction) : null;
+  const busPosition =
+    activeBus && activeStop
+      ? resolveBusStopPosition(plan, activeStopIdx, activeBus.stops.length)
+      : null;
 
   return (
     <section className="lr-card" data-testid="dispatch-plan-preview">

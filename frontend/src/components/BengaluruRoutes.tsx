@@ -549,6 +549,7 @@ export default function BengaluruRoutes({
         to,
         stops: stopPayloads,
         path: selected.path,
+        stopPositions: anchors.map((a) => a.position ?? null),
         budget: busBudget,
         capacity: busCapacity,
         dropoffMode,

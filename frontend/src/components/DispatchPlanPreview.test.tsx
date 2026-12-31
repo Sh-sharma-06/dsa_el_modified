@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DispatchPlanPreview,
+  resolveBusStopPosition,
   type AppliedDispatchPlan,
 } from './DispatchPlanPreview';
 
@@ -109,5 +110,23 @@ describe('DispatchPlanPreview (Tasks 4 & C)', () => {
   it('marks the applied plan out of date when planner fingerprint changes', () => {
     render(<DispatchPlanPreview plan={samplePlan} currentFingerprint="fp-2" />);
     expect(screen.getByTestId('dispatch-plan-stale')).toHaveTextContent('Plan out of date');
+  });
+
+  it('places the bus at the named stop coordinate for unevenly spaced stops', () => {
+    const unevenPlan = {
+      path: [
+        [12.90, 77.50] as [number, number],
+        [12.95, 77.55] as [number, number],
+        [13.00, 77.60] as [number, number],
+      ],
+      stopPositions: [
+        [12.90, 77.50] as [number, number], // A
+        [12.91, 77.51] as [number, number], // C (close to A, NOT the midpoint 12.95, 77.55)
+        [13.00, 77.60] as [number, number], // B
+      ],
+    };
+    expect(resolveBusStopPosition(unevenPlan, 0, 3)).toEqual([12.90, 77.50]);
+    expect(resolveBusStopPosition(unevenPlan, 1, 3)).toEqual([12.91, 77.51]);
+    expect(resolveBusStopPosition(unevenPlan, 2, 3)).toEqual([13.00, 77.60]);
   });
 });
