@@ -272,6 +272,38 @@ describe('crowd planner routeGraph & A* search', () => {
       expect(pct80Sel.winner?.result.route.service).toBe('Route Y');
       expect(pct80Sel.winner?.served).toBe(72);
     });
+
+    it('keeps drop-off previews distinct when two candidate routes share a service name', () => {
+      const dupFast: RouteSearchResult = {
+        route: makeService('210-DUP', ['A', 'X1', 'B'], [[12.97, 77.59], [12.975, 77.595], [12.99, 77.61]]),
+        minutesPerKm: 3,
+        g: 15,
+        people: 80,
+      };
+      const dupDropoff: RouteSearchResult = {
+        route: makeService('210-DUP', ['A', 'Y1', 'B'], [[12.97, 77.59], [12.98, 77.60], [12.99, 77.61]]),
+        minutesPerKm: 3,
+        g: 25,
+        people: 80,
+      };
+      const previewByRoute = new Map([
+        [dupFast.route, { served: 40, waiting: 80, required: 2, assigned: 1, remaining: 40, servedStops: ['A'] }],
+        [dupDropoff.route, { served: 72, waiting: 80, required: 2, assigned: 1, remaining: 8, servedStops: ['A', 'Y1'] }],
+      ]);
+
+      const sel = selectBestRoute([dupFast, dupDropoff], {
+        crowd: { A: 40, X1: 40, Y1: 40, B: 0 },
+        capacity: 40,
+        budget: 1,
+        availableReserve: 1,
+        previewByRoute,
+      });
+
+      expect(sel.winner?.result.route).toBe(dupDropoff.route);
+      expect(sel.winner?.served).toBe(72);
+      expect(sel.ranked[1].result.route).toBe(dupFast.route);
+      expect(sel.ranked[1].served).toBe(40);
+    });
   });
 
   it('ranks paths by waiting passengers first, then shortest estimated driving time', () => {

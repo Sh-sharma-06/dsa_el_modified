@@ -395,7 +395,9 @@ export interface RouteSelectionOptions {
   longWaitPriority?: boolean;
   stopWaitMin?: Record<string, number>;
   longWaitThresholdMin?: number;
-  /** Authoritative C /api/dispatch/preview results keyed by route.service. */
+  /** Authoritative C /api/dispatch/preview results keyed uniquely by RouteService object. */
+  previewByRoute?: Map<RouteService, PreviewAllocationOverride>;
+  /** Legacy fallback keyed by route.service. */
   previewByService?: Record<string, PreviewAllocationOverride>;
 }
 
@@ -459,7 +461,9 @@ export function selectBestRoute(
   const enriched: RankedRouteChoice[] = candidates.map((result) => {
     const pickupStops = [...new Set(result.route.stops.slice(0, -1))];
     const waiting = countRoutePassengers(result.route.stops, options.crowd);
-    const preview = options.previewByService?.[result.route.service];
+    const preview =
+      options.previewByRoute?.get(result.route) ??
+      options.previewByService?.[result.route.service];
     const baseAlloc = computeBusAllocation(waiting, cap, safeBudget, knownReserve);
     const allocation: BusAllocation = preview
       ? {

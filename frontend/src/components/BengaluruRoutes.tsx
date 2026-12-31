@@ -17,6 +17,7 @@ import {
   selectBestRoute,
   xy,
   type Closure,
+  type PreviewAllocationOverride,
   type RouteSearchResult,
   type RouteService as Service,
 } from '../lib/routeGraph';
@@ -459,16 +460,13 @@ export default function BengaluruRoutes({
   const dispatchOffline = backendDispatch?.key === dispatchKey && backendDispatch.offline;
   const dispatchPending = options.length > 0 && !currentDispatchMap && !dispatchOffline;
 
-  const previewByService: Record<
-    string,
-    { served: number; waiting: number; required: number; assigned: number; remaining: number; limitingFactor: 'capacity' | 'budget' | 'fleet'; servedStops: string[] }
-  > = {};
+  const previewByRoute = new Map<Service, PreviewAllocationOverride>();
   if (currentDispatchMap) {
     for (let idx = 0; idx < options.length; idx++) {
       const p = currentDispatchMap.get(idx);
       if (!p) continue;
       const servedStops = p.summary_stops.filter((s) => s.total_boarded > 0).map((s) => s.name);
-      previewByService[options[idx].service] = {
+      previewByRoute.set(options[idx], {
         served: p.totals.picked_up,
         waiting: p.totals.waiting,
         required: p.required,
@@ -476,7 +474,7 @@ export default function BengaluruRoutes({
         remaining: p.totals.still_waiting,
         limitingFactor: p.limiting_factor,
         servedStops,
-      };
+      });
     }
   }
 
@@ -490,7 +488,7 @@ export default function BengaluruRoutes({
     longWaitPriority,
     stopWaitMin,
     longWaitThresholdMin: LONG_WAIT_THRESHOLD_MIN,
-    previewByService: currentDispatchMap ? previewByService : undefined,
+    previewByRoute: currentDispatchMap ? previewByRoute : undefined,
   });
   const best = selection.winner?.result ?? (usingBackend ? backendResult.best : localBest);
   const ranked = selection.ranked.map((entry) => entry.result);
