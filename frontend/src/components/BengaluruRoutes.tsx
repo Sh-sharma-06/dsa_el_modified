@@ -5,7 +5,6 @@ import L, { type LatLngTuple } from 'leaflet';
 import { BACKEND_START_COMMAND, isBackendOfflineError, parseJsonSafe } from '../api/client';
 import {
   busesNeeded,
-  computeBusAllocation,
   countRoutePassengers,
   DEFAULT_BUS_CAPACITY,
   dist,
@@ -681,11 +680,12 @@ export default function BengaluruRoutes({
         </div>
       )}
       {selected && result && (() => {
+        const rankedTop = selection.ranked.find((entry) => entry.result.route === selected) ?? null;
         const cTop = currentDispatchMap?.get(options.indexOf(selected)) ?? null;
-        const topAlloc = computeBusAllocation(result.people, busCapacity, busBudget, availableReserve);
         const topServed = cTop ? cTop.totals.picked_up : null;
         const topRequired = cTop ? cTop.required : null;
         const topRemaining = cTop ? cTop.totals.still_waiting : null;
+        const topAssigned = cTop ? cTop.assigned : (rankedTop?.allocation.assigned ?? 0);
         const dropSample = Math.min(result.people, busCapacity);
         const drop80 = Math.floor(dropSample * 0.8 + 0.5);
         return (
@@ -741,10 +741,10 @@ export default function BengaluruRoutes({
                 </div>
                 <div style={{ display: 'grid', gap: '0.65rem', fontSize: '0.84rem' }}>
                   <div>
-                    <strong>Occupancy estimate:</strong> {topAlloc.boarded} of {topAlloc.assigned * busCapacity} assigned seats
-                    {topAlloc.assigned > 0
-                      ? ` (${Math.round((topAlloc.boarded / (topAlloc.assigned * busCapacity)) * 100)}%)`
-                      : ' (0 buses assigned)'}
+                    <strong>Occupancy estimate:</strong>{' '}
+                    {topServed !== null
+                      ? `${topServed} boarded across ${topAssigned} assigned bus(es) (${topAssigned * busCapacity} seats)`
+                      : 'Waiting for C dispatch preview'}
                   </div>
                   <div>
                     <strong>Best / worst drop-offs (first bus, {dropSample} onboard):</strong>
@@ -1439,10 +1439,22 @@ export default function BengaluruRoutes({
               <p>{selection.cannotDispatchReason}</p>
             </section>
           ) : selected && result ? (() => {
-            const allocation = computeBusAllocation(result.people, busCapacity, busBudget, availableReserve);
+            const rankedEntry = selection.ranked.find((entry) => entry.result.route === selected) ?? null;
+            const cPreview = currentDispatchMap?.get(options.indexOf(selected)) ?? null;
+            const allocation = rankedEntry?.allocation ?? null;
+            const recBoarded = cPreview ? cPreview.totals.picked_up : allocation?.boarded ?? null;
+            const recRequired = cPreview ? cPreview.required : allocation?.required ?? null;
+            const recRemaining = cPreview ? cPreview.totals.still_waiting : allocation?.remaining ?? null;
+            const recAssigned = cPreview ? cPreview.assigned : allocation?.assigned ?? null;
+            const recWaiting = cPreview ? cPreview.totals.waiting : allocation?.waiting ?? result.people;
+            const recLimiting = cPreview ? cPreview.limiting_factor : allocation?.limitingFactor ?? 'capacity';
+            const recSummaryText =
+              cPreview !== null
+                ? `${cPreview.required} ${cPreview.required === 1 ? 'bus' : 'buses'} required · ${busBudget} allowed · ${cPreview.available_reserve} available to dispatch`
+                : allocation?.summaryText ?? '';
             return (
             <>
-              <section className="lr-hero lr-hero--blue">
+              <section className="lr-hero lr-hero--blue" data-testid="recommended-service-panel">
                 <div className="lr-hero-eyebrow">
                   {result === best
                     ? totalCrowd === 0
@@ -1452,22 +1464,28 @@ export default function BengaluruRoutes({
                 </div>
                 <h2>{selected.service}</h2>
                 <p>
-                  {result.people} passengers · {allocation.summaryText}
-                  {allocation.waiting > 0
-                    ? ` (${allocation.waiting} waiting: ${allocation.boarded} board, ${allocation.remaining} remain)`
-                    : ''}
-                  . Limiting factor: {allocation.limitingFactor}. {result === best ? selection.sentence : reasonSentence}
+                  {dispatchPending
+                    ? 'Recalculating…'
+                    : cPreview
+                      ? `${recWaiting} passengers · ${recSummaryText}${
+                          recWaiting > 0
+                            ? ` (${recWaiting} waiting: ${recBoarded} board, ${recRemaining} remain)`
+                            : ''
+                        }. Limiting factor: ${recLimiting}. ${result === best ? selection.sentence : reasonSentence}`
+                      : dispatchOffline
+                        ? 'Backend offline — C drop-off calculation unavailable.'
+                        : `${recWaiting} passengers · ${recSummaryText}. ${result === best ? selection.sentence : reasonSentence}`}
                 </p>
               </section>
 
               <section className="lr-card">
                 <div className="lr-tiles">
-                  <div className="lr-tile">
-                    <div className="lr-tile-value">{allocation.boarded}</div>
+                  <div className="lr-tile" data-testid="tile-boarded">
+                    <div className="lr-tile-value">{cPreview ? recBoarded : '—'}</div>
                     <div className="lr-tile-label">{mode === 'scenario' ? 'Boarded (simulated demand)' : 'Boarded'}</div>
                   </div>
-                  <div className="lr-tile">
-                    <div className="lr-tile-value">{busesNeeded(result.people, busCapacity)}</div>
+                  <div className="lr-tile" data-testid="tile-required">
+                    <div className="lr-tile-value">{cPreview ? recRequired : '—'}</div>
                     <div className="lr-tile-label">Buses required ({busCapacity} seats)</div>
                   </div>
                   <div className="lr-tile">
@@ -1485,7 +1503,15 @@ export default function BengaluruRoutes({
                     : `Estimated from TomTom midpoint speed of ${effectiveSpeeds.get(samplePoint(selected))} km/h. Each bus starts empty with ${busCapacity} seats heading to ${to}.`}
                 </p>
                 <p className="lr-help" data-testid="bus-allocation-summary" style={{ marginTop: '0.35rem', marginBottom: 0 }}>
-                  <strong>{allocation.assigned} assigned</strong> ({allocation.summaryText}) · Limiting factor: <strong>{allocation.limitingFactor}</strong>
+                  {cPreview ? (
+                    <>
+                      <strong>{recAssigned} assigned</strong> ({recSummaryText}) · Limiting factor: <strong>{recLimiting}</strong>
+                    </>
+                  ) : dispatchPending ? (
+                    'Recalculating…'
+                  ) : (
+                    'Backend offline — C drop-off calculation unavailable.'
+                  )}
                 </p>
               </section>
 
