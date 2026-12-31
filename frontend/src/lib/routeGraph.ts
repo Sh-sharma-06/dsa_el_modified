@@ -376,6 +376,17 @@ export function rankServiceRoutes(
 
 export const LONG_WAIT_THRESHOLD_MIN = 20;
 
+export interface PreviewAllocationOverride {
+  served: number;
+  waiting: number;
+  required: number;
+  assigned: number;
+  remaining: number;
+  limitingFactor?: LimitingFactor;
+  /** Pickup stop names where at least 1 rider actually boarded in C preview. */
+  servedStops?: string[];
+}
+
 export interface RouteSelectionOptions {
   crowd: Record<string, number>;
   capacity?: number;
@@ -384,6 +395,8 @@ export interface RouteSelectionOptions {
   longWaitPriority?: boolean;
   stopWaitMin?: Record<string, number>;
   longWaitThresholdMin?: number;
+  /** Authoritative C /api/dispatch/preview results keyed by route.service. */
+  previewByService?: Record<string, PreviewAllocationOverride>;
 }
 
 export interface RankedRouteChoice {
@@ -446,10 +459,28 @@ export function selectBestRoute(
   const enriched: RankedRouteChoice[] = candidates.map((result) => {
     const pickupStops = [...new Set(result.route.stops.slice(0, -1))];
     const waiting = countRoutePassengers(result.route.stops, options.crowd);
-    const allocation = computeBusAllocation(waiting, cap, safeBudget, knownReserve);
+    const preview = options.previewByService?.[result.route.service];
+    const baseAlloc = computeBusAllocation(waiting, cap, safeBudget, knownReserve);
+    const allocation: BusAllocation = preview
+      ? {
+          ...baseAlloc,
+          waiting: preview.waiting,
+          required: preview.required,
+          assigned: preview.assigned,
+          boarded: preview.served,
+          remaining: preview.remaining,
+          limitingFactor: preview.limitingFactor ?? baseAlloc.limitingFactor,
+          summaryText: `${preview.required} ${preview.required === 1 ? 'bus' : 'buses'} required · ${safeBudget} allowed · ${
+            knownReserve === null
+              ? 'fleet availability unknown'
+              : `${knownReserve} available to dispatch`
+          }`,
+        }
+      : baseAlloc;
+    const scoredStops = preview?.servedStops ? preview.servedStops : pickupStops;
     let maxWaitMin = 0;
     let longestWaitStop: string | null = null;
-    for (const stop of pickupStops) {
+    for (const stop of scoredStops) {
       if ((options.crowd[stop] || 0) <= 0) continue;
       const w = Math.max(0, stopWaitMin[stop] ?? 0);
       if (w > maxWaitMin) {

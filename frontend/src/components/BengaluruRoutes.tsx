@@ -404,28 +404,6 @@ export default function BengaluruRoutes({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backendKey]);
 
-  const usingBackend = backendResult?.key === backendKey;
-  const rawRanked = usingBackend ? backendResult.ranked : localRanked;
-  const selection = selectBestRoute(rawRanked, {
-    crowd,
-    capacity: busCapacity,
-    budget: busBudget,
-    availableReserve,
-    longWaitPriority,
-    stopWaitMin,
-    longWaitThresholdMin: LONG_WAIT_THRESHOLD_MIN,
-  });
-  const best = selection.winner?.result ?? (usingBackend ? backendResult.best : localBest);
-  const ranked = selection.ranked.map((entry) => entry.result);
-  const originalResult = useMemo(
-    () => (options.length ? searchServiceGraph(options, crowd, [], effectiveSpeeds) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [options, crowd, backendKey],
-  );
-  const result = selection.canDispatch
-    ? ranked.find((entry) => entry.route === alternative) ?? best ?? undefined
-    : undefined;
-  const selected = result?.route;
   const dispatchKey = JSON.stringify({
     options: options.map((r, idx) => ({
       idx,
@@ -479,6 +457,52 @@ export default function BengaluruRoutes({
 
   const currentDispatchMap = backendDispatch?.key === dispatchKey && !backendDispatch.offline ? backendDispatch.byIndex : null;
   const dispatchOffline = backendDispatch?.key === dispatchKey && backendDispatch.offline;
+  const dispatchPending = options.length > 0 && !currentDispatchMap && !dispatchOffline;
+
+  const previewByService: Record<
+    string,
+    { served: number; waiting: number; required: number; assigned: number; remaining: number; limitingFactor: 'capacity' | 'budget' | 'fleet'; servedStops: string[] }
+  > = {};
+  if (currentDispatchMap) {
+    for (let idx = 0; idx < options.length; idx++) {
+      const p = currentDispatchMap.get(idx);
+      if (!p) continue;
+      const servedStops = p.summary_stops.filter((s) => s.total_boarded > 0).map((s) => s.name);
+      previewByService[options[idx].service] = {
+        served: p.totals.picked_up,
+        waiting: p.totals.waiting,
+        required: p.required,
+        assigned: p.assigned,
+        remaining: p.totals.still_waiting,
+        limitingFactor: p.limiting_factor,
+        servedStops,
+      };
+    }
+  }
+
+  const usingBackend = backendResult?.key === backendKey;
+  const rawRanked = usingBackend ? backendResult.ranked : localRanked;
+  const selection = selectBestRoute(rawRanked, {
+    crowd,
+    capacity: busCapacity,
+    budget: busBudget,
+    availableReserve,
+    longWaitPriority,
+    stopWaitMin,
+    longWaitThresholdMin: LONG_WAIT_THRESHOLD_MIN,
+    previewByService: currentDispatchMap ? previewByService : undefined,
+  });
+  const best = selection.winner?.result ?? (usingBackend ? backendResult.best : localBest);
+  const ranked = selection.ranked.map((entry) => entry.result);
+  const originalResult = useMemo(
+    () => (options.length ? searchServiceGraph(options, crowd, [], effectiveSpeeds) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [options, crowd, backendKey],
+  );
+  const result = selection.canDispatch
+    ? ranked.find((entry) => entry.route === alternative) ?? best ?? undefined
+    : undefined;
+  const selected = result?.route;
 
   const currentFingerprint = JSON.stringify({
     from,
@@ -615,7 +639,6 @@ export default function BengaluruRoutes({
     setChoosing(false);
   }
 
-  const maxPeople = Math.max(1, ...ranked.map((e) => e.people));
   const maxTime = Math.max(1, ...ranked.map((e) => e.g));
   const reasonSentence =
     selected && result
@@ -648,6 +671,11 @@ export default function BengaluruRoutes({
         </ol>
       </header>
 
+      {dispatchPending && (
+        <div className="lr-status-line" role="status" data-testid="dispatch-recalculating" style={{ marginBottom: '0.5rem' }}>
+          Recalculating…
+        </div>
+      )}
       {dispatchOffline && (
         <div className="lr-note-warn" role="status" data-testid="dispatch-calc-offline" style={{ marginBottom: '0.6rem' }}>
           <strong>Backend offline:</strong> C drop-off calculation unavailable (<code>/api/dispatch/preview</code>). Start the backend to compute buses required, served, and left waiting.
@@ -665,7 +693,11 @@ export default function BengaluruRoutes({
           <>
             <section className="lr-summary-strip" data-testid="top-summary-strip" aria-label="Recommendation summary">
               <div className="lr-summary-sentence">
-                {selection.canDispatch ? selection.sentence : selection.cannotDispatchReason}
+                {dispatchPending
+                  ? 'Recalculating…'
+                  : selection.canDispatch
+                    ? selection.sentence
+                    : selection.cannotDispatchReason}
               </div>
               <div className="lr-summary-stat">
                 <strong>{result.g.toFixed(1)} min</strong>
@@ -1524,23 +1556,26 @@ export default function BengaluruRoutes({
                           ? originalResult.route
                           : null;
                       let otherIdx = 0;
-                      return ranked.slice(0, 6).map((entry) => {
+                      return selection.ranked.slice(0, 6).map((rankedEntry) => {
+                        const entry = rankedEntry.result;
                         const isBest = entry.route === winnerRoute;
                         const isOrig = entry.route === origRoute;
                         const barStyle = getRouteLineStyle(
                           isBest ? 'recommended' : isOrig ? 'original' : 'other',
                           isBest || isOrig ? 0 : otherIdx++,
                         );
+                        const barServed = rankedEntry.served;
+                        const maxBarServed = Math.max(1, ...selection.ranked.slice(0, 6).map((r) => r.served));
                         const widthPct =
                           totalCrowd > 0
-                            ? Math.max(6, Math.round((entry.people / maxPeople) * 100))
+                            ? Math.max(6, Math.round((barServed / maxBarServed) * 100))
                             : Math.max(6, Math.round((entry.g / maxTime) * 100));
                         return (
                           <div key={options.indexOf(entry.route)} className="lr-bar-row">
                             <div className="lr-bar-head">
                               <strong>{entry.route.service}</strong>
                               <span>
-                                {entry.people} pax · {entry.g.toFixed(1)} min
+                                {barServed} served · {entry.g.toFixed(1)} min
                               </span>
                             </div>
                             <div className="lr-bar-track">

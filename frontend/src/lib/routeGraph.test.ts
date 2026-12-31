@@ -228,6 +228,50 @@ describe('crowd planner routeGraph & A* search', () => {
       expect(sel.sentence).toContain('Long-wait priority (simulated)');
       expect(sel.sentence).toContain('30 min');
     });
+
+    it('ranks by C preview picked_up across drop-off modes (Route X vs Route Y)', () => {
+      const routeX: RouteSearchResult = {
+        route: makeService('Route X', ['A', 'X1', 'B'], [[12.97, 77.59], [12.975, 77.595], [12.99, 77.61]]),
+        minutesPerKm: 3,
+        g: 15,
+        people: 80,
+      };
+      const routeY: RouteSearchResult = {
+        route: makeService('Route Y', ['A', 'Y1', 'B'], [[12.97, 77.59], [12.98, 77.60], [12.99, 77.61]]),
+        minutesPerKm: 3,
+        g: 25,
+        people: 80,
+      };
+      const sameCrowd = { A: 40, X1: 40, Y1: 40, B: 0 };
+
+      // Everyone rides ("none"): both carry 40 -> faster Route X wins.
+      const noneSel = selectBestRoute([routeX, routeY], {
+        crowd: sameCrowd,
+        capacity: 40,
+        budget: 1,
+        availableReserve: 1,
+        previewByService: {
+          'Route X': { served: 40, waiting: 80, required: 2, assigned: 1, remaining: 40, servedStops: ['A'] },
+          'Route Y': { served: 40, waiting: 80, required: 2, assigned: 1, remaining: 40, servedStops: ['A'] },
+        },
+      });
+      expect(noneSel.winner?.result.route.service).toBe('Route X');
+      expect(noneSel.winner?.served).toBe(40);
+
+      // 80% drop-offs ("pct80"): Route X still carries 40, slower Route Y carries 72 -> Route Y wins!
+      const pct80Sel = selectBestRoute([routeX, routeY], {
+        crowd: sameCrowd,
+        capacity: 40,
+        budget: 1,
+        availableReserve: 1,
+        previewByService: {
+          'Route X': { served: 40, waiting: 80, required: 2, assigned: 1, remaining: 40, servedStops: ['A'] },
+          'Route Y': { served: 72, waiting: 80, required: 2, assigned: 1, remaining: 8, servedStops: ['A', 'Y1'] },
+        },
+      });
+      expect(pct80Sel.winner?.result.route.service).toBe('Route Y');
+      expect(pct80Sel.winner?.served).toBe(72);
+    });
   });
 
   it('ranks paths by waiting passengers first, then shortest estimated driving time', () => {
