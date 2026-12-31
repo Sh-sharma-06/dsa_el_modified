@@ -36,6 +36,50 @@ function isApiErrorEnvelope(value: unknown): value is ApiErrorBody {
   return typeof code === 'string' && typeof message === 'string';
 }
 
+export const BACKEND_START_COMMAND =
+  'backend/build/transport_server --port 8080 --data-dir data --seed 42 --paused --offline';
+
+export function isBackendOfflineError(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return false;
+  return (
+    err.code === 'network' ||
+    err.code === 'timeout' ||
+    err.status === 502 ||
+    err.status === 504
+  );
+}
+
+/** Safely parses a fetch Response body as JSON, handling empty and non-JSON responses in one place. */
+export async function parseJsonSafe(res: Response): Promise<unknown> {
+  const raw = await res.text();
+  if (!raw || raw.trim().length === 0) {
+    if (!res.ok) {
+      throw new ApiError(
+        res.status,
+        res.status === 502 || res.status === 504 ? 'network' : 'internal',
+        res.status === 502 || res.status === 504
+          ? `Backend is not running. Start it with: ${BACKEND_START_COMMAND}`
+          : res.statusText || `HTTP ${res.status}`,
+      );
+    }
+    throw new ApiError(res.status, 'bad_json', 'Response body is empty');
+  }
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    if (!res.ok) {
+      throw new ApiError(
+        res.status,
+        res.status === 502 || res.status === 504 ? 'network' : 'internal',
+        res.status === 502 || res.status === 504
+          ? `Backend is not running. Start it with: ${BACKEND_START_COMMAND}`
+          : res.statusText || `HTTP ${res.status}`,
+      );
+    }
+    throw new ApiError(res.status, 'bad_json', 'Response body is not valid JSON');
+  }
+}
+
 async function requestJson<T>(
   path: string,
   init: RequestInit,
@@ -92,13 +136,17 @@ async function requestJson<T>(
   }
 
   let parsed: unknown;
-  try {
-    parsed = await res.json();
-  } catch {
-    if (!res.ok) {
-      throw new ApiError(res.status, 'internal', res.statusText || `HTTP ${res.status}`);
+  if (typeof res.text === 'function') {
+    parsed = await parseJsonSafe(res);
+  } else {
+    try {
+      parsed = await res.json();
+    } catch {
+      if (!res.ok) {
+        throw new ApiError(res.status, 'internal', res.statusText || `HTTP ${res.status}`);
+      }
+      throw new ApiError(res.status, 'bad_json', 'Response body is not valid JSON');
     }
-    throw new ApiError(res.status, 'bad_json', 'Response body is not valid JSON');
   }
 
   if (!res.ok) {

@@ -447,7 +447,7 @@ All times ending in `_min` are minutes. The drill's clearance and delivery times
 ### POST `/api/drill`
 
 ```json
-{"stop":1,"scope":"route","count":300,"capacity":60,"patterns":["short","uniform","long"],"max_buses":8,"horizon_min":240,"target_clear_min":30,"background":false}
+{"stop":1,"scope":"route","count":300,"capacity":40,"patterns":["short","uniform","long"],"max_buses":8,"horizon_min":240,"target_clear_min":30,"background":false}
 ```
 
 Supply a stop and a count from 1 through 5000. Scope defaults to stop. Route scope injects that many riders at **each** stop on the selected stop's route. The other values shown above are defaults. An optional integer `start_min` must be a multiple of 15. Its default is the live clock rounded up to that boundary. The horizon is 30..360 whole minutes and the drill must fit before midnight. Choose 1..12 buses, a positive capacity, a nonnegative target, and one to four distinct patterns from short, uniform, long and hub.
@@ -473,4 +473,26 @@ POST `/api/blocks/clear` takes `{"block_id":1}` and schedules an unblock at the 
 | GET `/api/nowcast` | Returns `enabled` and a `stops` array. When enabled, each stop has an ID, name, multiplier and estimator parameters alpha and beta. When disabled, the array is empty. [Example](mock/t8b_nowcast.json) |
 | POST `/api/config/sim` | Accepts `{"nowcast":true,"deadhead":"astar"}` or either field alone. Omitted fields retain their current value. Returns both effective settings. Unknown fields, an empty object, invalid types or an unrecognized mode return 400. Changes survive simulation reset. |
 
-GET `/api/config` includes both settings. The server starts with nowcast off and matrix deadheads by default. Use `--nowcast` and `--deadhead matrix|astar` to set startup values. POST `/api/allocate` accepts `greedy_queue` with the existing predictor and force options.
+GET `/api/config` includes both settings and `"capacity"` (default `40` seats per bus). The server starts with nowcast off and matrix deadheads by default. Use `--nowcast` and `--deadhead matrix|astar` to set startup values. POST `/api/allocate` accepts `greedy_queue` with the existing predictor and force options.
+
+## Planner dispatch preview & C linked-list traversal
+
+### POST `/api/dispatch/preview`
+
+Computes a sequential planner-path dispatch preview entirely in C (`dispatch_step_stop`) without mutating the live simulation.
+
+Request body:
+```json
+{"service":"210-ND","budget":1,"capacity":40,"dropoff_mode":"none","stops":[{"name":"A","waiting":30},{"name":"C","waiting":25},{"name":"B","waiting":0}]}
+```
+- `dropoff_mode`: `"none"` (default — everyone rides to destination `B`), `"pct80"` (80% get off at intermediate stops, rounded to nearest whole person), `"fixed1"` (1 gets off), or `"fixed2"` (2 get off).
+- `capacity`: optional; defaults to the server's configured `bus_capacity` (`40`).
+- People waiting at the final stop `B` are excluded from pickups; everyone remaining onboard gets off at `B`.
+- Returns `simulated_preview: true`, `capacity`, `required`, `budget`, `available_reserve`, `assigned`, `limiting_factor` (`"capacity"` | `"budget"` | `"fleet"`), `assigned_bus_ids`, sequential per-bus `buses[].stops[]` rows (`arrived_onboard`, `got_off`, `boarded`, `leaving_onboard`, `still_waiting`), `summary_stops`, and balanced `totals` (`waiting == picked_up + still_waiting`, `picked_up == delivered_to_b + got_off_earlier`).
+
+### POST `/api/linkedlist/route`
+
+Builds a real `LinkedList` (`backend/src/linkedlist.c`) from any planner path's ordered stops, traverses it via `ll_foreach`, links each node's `next` field (`null` at tail), and returns:
+```json
+{"source":"c_linkedlist","size":4,"traversal":"A (head) → C → D → B (tail) → NULL","nodes":[{"index":0,"name":"A","is_head":true,"is_tail":false,"next":"C"}]}
+```

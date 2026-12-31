@@ -89,7 +89,7 @@ function makeBaseMocks(overrides?: {
       state: 'running',
       route: 1,
       stop_idx: 10,
-      load: 54,
+      load: 36,
       pending_route: -2,
       motion: {
         moving: false,
@@ -106,7 +106,7 @@ function makeBaseMocks(overrides?: {
       state: 'running',
       route: 1,
       stop_idx: 1,
-      load: 53,
+      load: 35,
       pending_route: -2,
       motion: {
         moving: false,
@@ -606,7 +606,7 @@ describe('T10 Crowd lab, Roads, Flow, Wait track, Map interactions, and Capacity
       scope: 'route',
       count: 300,
       start_min: 450,
-      capacity: 60,
+      capacity: 40,
       patterns: ['short', 'uniform', 'long'],
       max_buses: 8,
       horizon_min: 240,
@@ -1006,7 +1006,7 @@ describe('T10 Crowd lab, Roads, Flow, Wait track, Map interactions, and Capacity
     });
   });
 
-  it('Capacity renders "near full" badge at 54/60 (not 53/60) on markers/popups and Dashboard KPI', async () => {
+  it('Capacity renders "near full" badge at 36/40 (not 35/40) on markers/popups and Dashboard KPI', async () => {
     const fetchMock = makeBaseMocks();
     vi.stubGlobal('fetch', fetchMock);
 
@@ -1021,9 +1021,9 @@ describe('T10 Crowd lab, Roads, Flow, Wait track, Map interactions, and Capacity
       expect(screen.getByTestId('near-full-buses')).toHaveTextContent('1');
     });
 
-    // Marker icon for 54/60 shows "near full", marker icon for 53/60 does not
-    expect(screen.getByText('54/60')).toBeInTheDocument();
-    expect(screen.getByText('53/60')).toBeInTheDocument();
+    // Marker icon for 36/40 shows "near full", marker icon for 35/40 does not
+    expect(screen.getByText('36/40')).toBeInTheDocument();
+    expect(screen.getByText('35/40')).toBeInTheDocument();
     const badges = screen.getAllByText('near full');
     expect(badges).toHaveLength(1);
   });

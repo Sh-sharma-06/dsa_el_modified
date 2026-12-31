@@ -295,7 +295,7 @@ Status registry_create(const NetworkModel *net, const RegistryDepotSpec *depots,
 
         char reg_str[BUS_REG_MAX];
         snprintf(reg_str, sizeof(reg_str), "BUS-%04d", bi.id);
-        Bus *bus = bus_create(bi.id, reg_str, 60, (int)depot_id);
+        Bus *bus = bus_create(bi.id, reg_str, DEFAULT_BUS_CAPACITY, (int)depot_id);
         if (!bus) {
             registry_destroy(r);
             return STATUS_ERR_NOMEM;

@@ -19,6 +19,7 @@
 #define DEPOT_NAME_MAX 64
 #define BUS_REG_MAX 16
 #define ROUTE_NAME_MAX 64
+#define DEFAULT_BUS_CAPACITY 40
 
 typedef enum BusStatus {
     BUS_IDLE = 0,

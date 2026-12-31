@@ -1,4 +1,7 @@
 #include "api_json.h"
+#include "planner.h"
+#include "traffic_client.h"
+#include <curl/curl.h>
 #include "drill.h"
 #include <float.h>
 #include <limits.h>
@@ -199,6 +202,7 @@ Status api_json_config(const AppCtx *ctx, char **out) {
     cJSON_AddNumberToObject(root, "routes", (double)network_route_count(net));
     cJSON_AddNumberToObject(root, "buses", (double)opt->n_buses);
     cJSON_AddNumberToObject(root, "reserve", (double)opt->n_reserve);
+    cJSON_AddNumberToObject(root, "capacity", (double)sc->bus_capacity);
     cJSON_AddNumberToObject(root, "seed", (double)opt->seed);
     cJSON_AddNumberToObject(root, "start_min", sc->start_min);
     cJSON_AddNumberToObject(root, "end_min", sc->end_min);
@@ -2327,5 +2331,938 @@ Status api_json_sim_config(AppCtx *ctx, const char *body, char **out) {
     }
     Status st = app_set_sim_config(ctx, nowcast, mode);
     if (st != STATUS_OK) { cJSON_Delete(root); return st; }
+    return print_and_free(root, out);
+}
+
+static cJSON *replay_stats_json(const SimStats *st) {
+    cJSON *obj = cJSON_CreateObject();
+    if (!obj) return NULL;
+    cJSON_AddNumberToObject(obj, "served", (double)st->boarded);
+    cJSON_AddNumberToObject(obj, "still_waiting", (double)st->still_waiting);
+    cJSON_AddNumberToObject(obj, "mean_wait_s", sanitize_double(st->mean_wait_incl_censored_s));
+    cJSON_AddNumberToObject(obj, "arrived", (double)st->arrived);
+    return obj;
+}
+
+Status api_json_replay_compare(AppCtx *ctx, const char *body, char **out) {
+    if (!ctx || !body || !out) return STATUS_ERR_NULL;
+    *out = NULL;
+
+    cJSON *input = cJSON_ParseWithOpts(body, NULL, 1);
+    if (!cJSON_IsObject(input)) {
+        cJSON_Delete(input);
+        return STATUS_ERR_INVALID;
+    }
+
+    int route = -1;
+    cJSON *route_item = cJSON_GetObjectItemCaseSensitive(input, "route");
+    if (!cJSON_IsNumber(route_item) || !isfinite(route_item->valuedouble) ||
+        floor(route_item->valuedouble) != route_item->valuedouble) {
+        cJSON_Delete(input);
+        return STATUS_ERR_INVALID;
+    }
+    route = (int)route_item->valuedouble;
+
+    int has_duration = 0;
+    double duration_min = 120.0;
+    cJSON *dur_item = cJSON_GetObjectItemCaseSensitive(input, "duration_min");
+    if (dur_item) {
+        if (!cJSON_IsNumber(dur_item) || !isfinite(dur_item->valuedouble) ||
+            dur_item->valuedouble < 15.0 || dur_item->valuedouble > 1440.0) {
+            cJSON_Delete(input);
+            return STATUS_ERR_INVALID;
+        }
+        has_duration = 1;
+        duration_min = dur_item->valuedouble;
+    }
+
+    int has_surge = 0;
+    size_t surge_stop = 0U;
+    int surge_count = 0;
+    cJSON *stop_item = cJSON_GetObjectItemCaseSensitive(input, "stop");
+    cJSON *count_item = cJSON_GetObjectItemCaseSensitive(input, "count");
+    if (stop_item || count_item) {
+        if (!stop_item || !count_item ||
+            !cJSON_IsNumber(stop_item) || !cJSON_IsNumber(count_item) ||
+            !isfinite(stop_item->valuedouble) || !isfinite(count_item->valuedouble) ||
+            floor(stop_item->valuedouble) != stop_item->valuedouble ||
+            floor(count_item->valuedouble) != count_item->valuedouble ||
+            stop_item->valuedouble < 0.0 ||
+            count_item->valuedouble < 1.0 || count_item->valuedouble > 1000.0) {
+            cJSON_Delete(input);
+            return STATUS_ERR_INVALID;
+        }
+        has_surge = 1;
+        surge_stop = (size_t)stop_item->valuedouble;
+        surge_count = (int)count_item->valuedouble;
+    }
+    cJSON_Delete(input);
+
+    uint64_t seed = 0;
+    int target_route = route;
+    int used_existing_reserve = 0;
+    double horizon_min = 0.0;
+    SimStats base_stats;
+    SimStats spare_stats;
+    memset(&base_stats, 0, sizeof(base_stats));
+    memset(&spare_stats, 0, sizeof(spare_stats));
+
+    Status st = app_replay_compare(ctx, route, has_duration, duration_min,
+                                   has_surge, surge_stop, surge_count,
+                                   &seed, &target_route, &used_existing_reserve,
+                                   &base_stats, &spare_stats, &horizon_min);
+    if (st != STATUS_OK) return st;
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON *base_obj = replay_stats_json(&base_stats);
+    cJSON *spare_obj = replay_stats_json(&spare_stats);
+    if (!root || !base_obj || !spare_obj) {
+        cJSON_Delete(root);
+        cJSON_Delete(base_obj);
+        cJSON_Delete(spare_obj);
+        return STATUS_ERR_NOMEM;
+    }
+    cJSON_AddNumberToObject(root, "seed", (double)seed);
+    cJSON_AddNumberToObject(root, "route", (double)target_route);
+    cJSON_AddNumberToObject(root, "horizon_min", sanitize_double(horizon_min));
+    cJSON_AddBoolToObject(root, "used_existing_reserve", used_existing_reserve);
+    cJSON_AddBoolToObject(root, "has_surge", has_surge);
+    if (has_surge) {
+        cJSON_AddNumberToObject(root, "surge_stop", (double)surge_stop);
+        cJSON_AddNumberToObject(root, "surge_count", (double)surge_count);
+    }
+    cJSON_AddItemToObject(root, "baseline", base_obj);
+    cJSON_AddItemToObject(root, "with_spare", spare_obj);
+    return print_and_free(root, out);
+}
+
+Status api_json_bus_timeline(const AppCtx *ctx, int bus_id, char **out) {
+    if (!ctx || !out) return STATUS_ERR_NULL;
+    *out = NULL;
+
+    const Sim *sim = app_sim_const(ctx);
+    if (!sim) return STATUS_ERR_INVALID;
+
+    SimStopEvent events[SIM_TIMELINE_CAP];
+    size_t count = 0;
+    Status st = sim_bus_timeline(sim, bus_id, events, SIM_TIMELINE_CAP, &count);
+    if (st != STATUS_OK) return st;
+
+    size_t n_stops = 0;
+    const DemandStop *stops = app_stops(ctx, &n_stops);
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON *arr = cJSON_CreateArray();
+    if (!root || !arr) {
+        cJSON_Delete(root);
+        cJSON_Delete(arr);
+        return STATUS_ERR_NOMEM;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        const SimStopEvent *ev = &events[i];
+        cJSON *row = cJSON_CreateObject();
+        if (!row) {
+            cJSON_Delete(arr);
+            cJSON_Delete(root);
+            return STATUS_ERR_NOMEM;
+        }
+        const char *stop_name = (stops && ev->stop_idx >= 0 && (size_t)ev->stop_idx < n_stops)
+                                    ? stops[ev->stop_idx].name
+                                    : "";
+        cJSON_AddNumberToObject(row, "time_min", sanitize_double(ev->time_s / 60.0));
+        cJSON_AddNumberToObject(row, "route", (double)ev->route);
+        cJSON_AddNumberToObject(row, "stop_idx", (double)ev->stop_idx);
+        cJSON_AddStringToObject(row, "stop_name", stop_name);
+        cJSON_AddNumberToObject(row, "onboard_before", (double)ev->onboard_before);
+        cJSON_AddNumberToObject(row, "got_off", (double)ev->alighted);
+        cJSON_AddBoolToObject(row, "got_off_simulated", 1);
+        cJSON_AddNumberToObject(row, "boarded", (double)ev->boarded);
+        cJSON_AddNumberToObject(row, "left_waiting", (double)ev->left_waiting);
+        cJSON_AddItemToArray(arr, row);
+    }
+
+    cJSON_AddNumberToObject(root, "bus_id", (double)bus_id);
+    cJSON_AddBoolToObject(root, "drop_offs_simulated", 1);
+    cJSON_AddItemToObject(root, "events", arr);
+    return print_and_free(root, out);
+}
+
+Status api_json_planner_route(AppCtx *ctx, const char *body, char **out) {
+    (void)ctx;
+    if (!body || !out) return STATUS_ERR_NULL;
+    *out = NULL;
+
+    cJSON *input = cJSON_ParseWithOpts(body, NULL, 1);
+    if (!cJSON_IsObject(input)) {
+        cJSON_Delete(input);
+        return STATUS_ERR_INVALID;
+    }
+
+    cJSON *routes_arr = cJSON_GetObjectItemCaseSensitive(input, "routes");
+    if (!cJSON_IsArray(routes_arr)) {
+        cJSON_Delete(input);
+        return STATUS_ERR_INVALID;
+    }
+
+    int n_routes_i = cJSON_GetArraySize(routes_arr);
+    if (n_routes_i < 0 || n_routes_i > 256) {
+        cJSON_Delete(input);
+        return STATUS_ERR_INVALID;
+    }
+    size_t n_routes = (size_t)n_routes_i;
+
+    PlannerPoint *closures = NULL;
+    size_t n_closures = 0U;
+    cJSON *closures_arr = cJSON_GetObjectItemCaseSensitive(input, "closures");
+    if (closures_arr) {
+        if (!cJSON_IsArray(closures_arr)) {
+            cJSON_Delete(input);
+            return STATUS_ERR_INVALID;
+        }
+        int nc = cJSON_GetArraySize(closures_arr);
+        if (nc < 0 || nc > 16) {
+            cJSON_Delete(input);
+            return STATUS_ERR_INVALID;
+        }
+        n_closures = (size_t)nc;
+        if (n_closures > 0U) {
+            closures = (PlannerPoint *)calloc(n_closures, sizeof(PlannerPoint));
+            if (!closures) {
+                cJSON_Delete(input);
+                return STATUS_ERR_NOMEM;
+            }
+            for (size_t i = 0; i < n_closures; i++) {
+                cJSON *pt = cJSON_GetArrayItem(closures_arr, (int)i);
+                if (!cJSON_IsArray(pt) || cJSON_GetArraySize(pt) != 2) {
+                    free(closures);
+                    cJSON_Delete(input);
+                    return STATUS_ERR_INVALID;
+                }
+                cJSON *lat = cJSON_GetArrayItem(pt, 0);
+                cJSON *lng = cJSON_GetArrayItem(pt, 1);
+                if (!cJSON_IsNumber(lat) || !cJSON_IsNumber(lng) ||
+                    !isfinite(lat->valuedouble) || !isfinite(lng->valuedouble)) {
+                    free(closures);
+                    cJSON_Delete(input);
+                    return STATUS_ERR_INVALID;
+                }
+                closures[i].lat = lat->valuedouble;
+                closures[i].lng = lng->valuedouble;
+            }
+        }
+    }
+
+    PlannerRouteInput *routes = NULL;
+    PlannerPoint **paths = NULL;
+    if (n_routes > 0U) {
+        routes = (PlannerRouteInput *)calloc(n_routes, sizeof(PlannerRouteInput));
+        paths = (PlannerPoint **)calloc(n_routes, sizeof(PlannerPoint *));
+        if (!routes || !paths) {
+            free(routes);
+            free(paths);
+            free(closures);
+            cJSON_Delete(input);
+            return STATUS_ERR_NOMEM;
+        }
+    }
+
+    Status st = STATUS_OK;
+    for (size_t r = 0; r < n_routes; r++) {
+        cJSON *obj = cJSON_GetArrayItem(routes_arr, (int)r);
+        if (!cJSON_IsObject(obj)) {
+            st = STATUS_ERR_INVALID;
+            break;
+        }
+        cJSON *idx_item = cJSON_GetObjectItemCaseSensitive(obj, "index");
+        cJSON *spd_item = cJSON_GetObjectItemCaseSensitive(obj, "speed_kmh");
+        cJSON *ppl_item = cJSON_GetObjectItemCaseSensitive(obj, "people");
+        cJSON *path_arr = cJSON_GetObjectItemCaseSensitive(obj, "path");
+        if (!cJSON_IsNumber(idx_item) || !cJSON_IsNumber(spd_item) ||
+            !cJSON_IsNumber(ppl_item) || !cJSON_IsArray(path_arr)) {
+            st = STATUS_ERR_INVALID;
+            break;
+        }
+        int plen_i = cJSON_GetArraySize(path_arr);
+        if (plen_i < 0 || plen_i > 2048) {
+            st = STATUS_ERR_INVALID;
+            break;
+        }
+        size_t plen = (size_t)plen_i;
+        if (plen > 0U) {
+            paths[r] = (PlannerPoint *)calloc(plen, sizeof(PlannerPoint));
+            if (!paths[r]) {
+                st = STATUS_ERR_NOMEM;
+                break;
+            }
+            for (size_t i = 0; i < plen; i++) {
+                cJSON *pt = cJSON_GetArrayItem(path_arr, (int)i);
+                if (!cJSON_IsArray(pt) || cJSON_GetArraySize(pt) != 2) {
+                    st = STATUS_ERR_INVALID;
+                    break;
+                }
+                cJSON *lat = cJSON_GetArrayItem(pt, 0);
+                cJSON *lng = cJSON_GetArrayItem(pt, 1);
+                if (!cJSON_IsNumber(lat) || !cJSON_IsNumber(lng) ||
+                    !isfinite(lat->valuedouble) || !isfinite(lng->valuedouble)) {
+                    st = STATUS_ERR_INVALID;
+                    break;
+                }
+                paths[r][i].lat = lat->valuedouble;
+                paths[r][i].lng = lng->valuedouble;
+            }
+            if (st != STATUS_OK) break;
+        }
+        routes[r].index = (int)idx_item->valuedouble;
+        routes[r].speed_kmh = spd_item->valuedouble;
+        routes[r].people = (int)ppl_item->valuedouble;
+        routes[r].path = paths[r];
+        routes[r].path_len = plen;
+    }
+
+    cJSON_Delete(input);
+
+    PlannerResult pr;
+    pr.best_index = -1;
+    pr.ranked = NULL;
+    pr.ranked_count = 0U;
+
+    if (st == STATUS_OK) {
+        st = planner_rank_routes(routes, n_routes, closures, n_closures, &pr);
+    }
+
+    if (paths) {
+        for (size_t r = 0; r < n_routes; r++) free(paths[r]);
+        free(paths);
+    }
+    free(routes);
+    free(closures);
+
+    if (st != STATUS_OK) {
+        planner_result_free(&pr);
+        return st;
+    }
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON *ranked_arr = cJSON_CreateArray();
+    if (!root || !ranked_arr) {
+        cJSON_Delete(root);
+        cJSON_Delete(ranked_arr);
+        planner_result_free(&pr);
+        return STATUS_ERR_NOMEM;
+    }
+    for (size_t i = 0; i < pr.ranked_count; i++) {
+        cJSON *row = cJSON_CreateObject();
+        if (!row) {
+            cJSON_Delete(ranked_arr);
+            cJSON_Delete(root);
+            planner_result_free(&pr);
+            return STATUS_ERR_NOMEM;
+        }
+        cJSON_AddNumberToObject(row, "index", (double)pr.ranked[i].index);
+        cJSON_AddNumberToObject(row, "people", (double)pr.ranked[i].people);
+        cJSON_AddNumberToObject(row, "minutes", sanitize_double(pr.ranked[i].minutes));
+        cJSON_AddNumberToObject(row, "km", sanitize_double(pr.ranked[i].km));
+        cJSON_AddNumberToObject(row, "nodes_explored", (double)pr.ranked[i].nodes_explored);
+        cJSON_AddItemToArray(ranked_arr, row);
+    }
+    cJSON_AddNumberToObject(root, "best_index", (double)pr.best_index);
+    cJSON_AddItemToObject(root, "ranked", ranked_arr);
+    planner_result_free(&pr);
+    return print_and_free(root, out);
+}
+
+typedef struct CurlMemBuf {
+    char *data;
+    size_t len;
+} CurlMemBuf;
+
+static size_t curl_mem_write(void *contents, size_t size, size_t nmemb, void *userp) {
+    size_t bytes = size * nmemb;
+    CurlMemBuf *mb = (CurlMemBuf *)userp;
+    if (bytes == 0U || mb->len + bytes > 65536U) return 0U;
+    char *next = (char *)realloc(mb->data, mb->len + bytes + 1U);
+    if (!next) return 0U;
+    mb->data = next;
+    memcpy(mb->data + mb->len, contents, bytes);
+    mb->len += bytes;
+    mb->data[mb->len] = '\0';
+    return bytes;
+}
+
+Status api_json_traffic_flow(const char *point, int *http_status_out, char **out) {
+    if (!out || !http_status_out) return STATUS_ERR_NULL;
+    *out = NULL;
+    *http_status_out = 500;
+
+    if (!point || point[0] == '\0') {
+        *http_status_out = 400;
+        *out = api_json_error("invalid_argument", "Choose a point in Bengaluru.");
+        return STATUS_OK;
+    }
+
+    double lat = 0.0;
+    double lng = 0.0;
+    char extra = '\0';
+    if (sscanf(point, "%lf,%lf%c", &lat, &lng, &extra) != 2 ||
+        !isfinite(lat) || !isfinite(lng) ||
+        lat < 12.0 || lat > 14.0 || lng < 77.0 || lng > 78.5) {
+        *http_status_out = 400;
+        *out = api_json_error("invalid_argument", "Choose a point in Bengaluru.");
+        return STATUS_OK;
+    }
+
+    (void)env_load_default();
+    const char *key = getenv("TOMTOM_API_KEY");
+    if (!key || key[0] == '\0') {
+        *http_status_out = 503;
+        *out = api_json_error("unavailable", "Set TOMTOM_API_KEY on the backend server and restart it.");
+        return STATUS_OK;
+    }
+
+    char url[512];
+    if (tomtom_build_url(url, sizeof(url), key, lat, lng) != STATUS_OK) {
+        *http_status_out = 500;
+        *out = api_json_error("internal", "Could not build TomTom request URL.");
+        return STATUS_OK;
+    }
+
+    CURL *curl = curl_easy_init();
+    if (!curl) {
+        *http_status_out = 502;
+        *out = api_json_error("upstream_error", "Could not initialize HTTP client.");
+        return STATUS_OK;
+    }
+
+    CurlMemBuf mb = { NULL, 0U };
+    curl_easy_setopt(curl, CURLOPT_URL, url);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_mem_write);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &mb);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 6500L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 4000L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+
+    CURLcode rc = curl_easy_perform(curl);
+    long upstream_status = 0L;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &upstream_status);
+    curl_easy_cleanup(curl);
+
+    if (rc != CURLE_OK || !mb.data || upstream_status < 200L || upstream_status >= 300L) {
+        free(mb.data);
+        *http_status_out = 502;
+        *out = api_json_error("upstream_error", "Could not reach TomTom for this road.");
+        return STATUS_OK;
+    }
+
+    TomTomFlow flow;
+    memset(&flow, 0, sizeof(flow));
+    Status pst = tomtom_parse_flow_json(mb.data, &flow);
+    free(mb.data);
+    if (pst != STATUS_OK || !isfinite(flow.current_speed) || flow.current_speed < 0.0) {
+        *http_status_out = 502;
+        *out = api_json_error("upstream_error", "No traffic speed available here.");
+        return STATUS_OK;
+    }
+
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return STATUS_ERR_NOMEM;
+    cJSON_AddNumberToObject(root, "speed", sanitize_double(flow.current_speed));
+    cJSON_AddBoolToObject(root, "closed", flow.road_closure ? 1 : 0);
+    *http_status_out = 200;
+    return print_and_free(root, out);
+}
+
+void dispatch_step_stop(int onboard, int waiting, int capacity, const char *dropoff_mode,
+                        int is_origin, int is_dest,
+                        int *got_off_out, int *boarded_out,
+                        int *leaving_out, int *still_waiting_out) {
+    int safe_onboard = (onboard > 0) ? onboard : 0;
+    int safe_waiting = (waiting > 0) ? waiting : 0;
+    int safe_cap = (capacity > 0) ? capacity : DEFAULT_BUS_CAPACITY;
+
+    if (is_dest) {
+        if (got_off_out) *got_off_out = safe_onboard;
+        if (boarded_out) *boarded_out = 0;
+        if (leaving_out) *leaving_out = 0;
+        if (still_waiting_out) *still_waiting_out = 0;
+        return;
+    }
+
+    int got_off = 0;
+    if (!is_origin) {
+        if (!dropoff_mode || strcmp(dropoff_mode, "none") == 0) {
+            got_off = 0;
+        } else if (strcmp(dropoff_mode, "fixed1") == 0) {
+            got_off = (safe_onboard >= 1) ? 1 : 0;
+        } else if (strcmp(dropoff_mode, "fixed2") == 0) {
+            got_off = (safe_onboard >= 2) ? 2 : safe_onboard;
+        } else {
+            /* pct80: round 80% to nearest whole person. */
+            got_off = (int)floor((double)safe_onboard * 0.8 + 0.5);
+            if (got_off > safe_onboard) got_off = safe_onboard;
+            if (got_off < 0) got_off = 0;
+        }
+    }
+
+    int rem_onboard = safe_onboard - got_off;
+    int free_seats = safe_cap - rem_onboard;
+    if (free_seats < 0) free_seats = 0;
+    int boarded = (safe_waiting < free_seats) ? safe_waiting : free_seats;
+
+    if (got_off_out) *got_off_out = got_off;
+    if (boarded_out) *boarded_out = boarded;
+    if (leaving_out) *leaving_out = rem_onboard + boarded;
+    if (still_waiting_out) *still_waiting_out = safe_waiting - boarded;
+}
+
+static int compute_required_buses_sequential(const int *initial_waiting, size_t n_stops,
+                                             int capacity, const char *dropoff_mode) {
+    if (!initial_waiting || n_stops < 2 || capacity < 1) return 0;
+    int total = 0;
+    for (size_t i = 0; i + 1 < n_stops; i++) {
+        if (initial_waiting[i] > 0) total += initial_waiting[i];
+    }
+    if (total == 0) return 0;
+
+    int *rem = (int *)malloc(n_stops * sizeof(int));
+    if (!rem) return (total + capacity - 1) / capacity;
+    for (size_t i = 0; i < n_stops; i++) {
+        rem[i] = (i + 1 < n_stops && initial_waiting[i] > 0) ? initial_waiting[i] : 0;
+    }
+
+    int buses = 0;
+    int remaining_total = total;
+    while (remaining_total > 0 && buses < 200) {
+        int onboard = 0;
+        int picked_this_bus = 0;
+        for (size_t i = 0; i < n_stops; i++) {
+            int got_off = 0;
+            int boarded = 0;
+            int leaving = 0;
+            int still = 0;
+            dispatch_step_stop(onboard, rem[i], capacity, dropoff_mode,
+                               (i == 0), (i + 1 == n_stops),
+                               &got_off, &boarded, &leaving, &still);
+            rem[i] = still;
+            onboard = leaving;
+            picked_this_bus += boarded;
+        }
+        buses++;
+        remaining_total -= picked_this_bus;
+        if (picked_this_bus == 0) break;
+    }
+
+    free(rem);
+    return buses;
+}
+
+Status api_json_dispatch_preview(AppCtx *ctx, const char *body, char **out) {
+    if (!ctx || !body || !out) return STATUS_ERR_NULL;
+    *out = NULL;
+
+    cJSON *req = cJSON_ParseWithOpts(body, NULL, 1);
+    if (!req || !cJSON_IsObject(req)) {
+        cJSON_Delete(req);
+        return STATUS_ERR_INVALID;
+    }
+
+    const cJSON *service_item = cJSON_GetObjectItemCaseSensitive(req, "service");
+    const cJSON *stops_item = cJSON_GetObjectItemCaseSensitive(req, "stops");
+    const cJSON *budget_item = cJSON_GetObjectItemCaseSensitive(req, "budget");
+    const cJSON *cap_item = cJSON_GetObjectItemCaseSensitive(req, "capacity");
+    const cJSON *mode_item = cJSON_GetObjectItemCaseSensitive(req, "dropoff_mode");
+
+    if (!cJSON_IsString(service_item) || !service_item->valuestring ||
+        !cJSON_IsArray(stops_item) ||
+        !cJSON_IsNumber(budget_item) || !isfinite(budget_item->valuedouble) ||
+        budget_item->valuedouble < 0.0 || budget_item->valuedouble > 200.0) {
+        cJSON_Delete(req);
+        return STATUS_ERR_INVALID;
+    }
+
+    size_t n_stops = (size_t)cJSON_GetArraySize(stops_item);
+    if (n_stops < 2 || n_stops > 256) {
+        cJSON_Delete(req);
+        return STATUS_ERR_INVALID;
+    }
+
+    const SimConfig *sc = app_sim_config(ctx);
+    int capacity = (sc && sc->bus_capacity > 0) ? sc->bus_capacity : DEFAULT_BUS_CAPACITY;
+    if (cap_item) {
+        if (!cJSON_IsNumber(cap_item) || !isfinite(cap_item->valuedouble) ||
+            cap_item->valuedouble < 1.0 || cap_item->valuedouble > 500.0) {
+            cJSON_Delete(req);
+            return STATUS_ERR_INVALID;
+        }
+        capacity = (int)floor(cap_item->valuedouble);
+    }
+
+    const char *dropoff_mode = "none";
+    if (mode_item && cJSON_IsString(mode_item) && mode_item->valuestring) {
+        if (strcmp(mode_item->valuestring, "none") == 0 ||
+            strcmp(mode_item->valuestring, "fixed1") == 0 ||
+            strcmp(mode_item->valuestring, "fixed2") == 0 ||
+            strcmp(mode_item->valuestring, "pct80") == 0) {
+            dropoff_mode = mode_item->valuestring;
+        } else {
+            cJSON_Delete(req);
+            return STATUS_ERR_INVALID;
+        }
+    }
+
+    int budget = (int)floor(budget_item->valuedouble);
+    const char **names = (const char **)calloc(n_stops, sizeof(const char *));
+    int *initial_waiting = (int *)calloc(n_stops, sizeof(int));
+    int *rem_waiting = (int *)calloc(n_stops, sizeof(int));
+    int *agg_got_off = (int *)calloc(n_stops, sizeof(int));
+    int *agg_boarded = (int *)calloc(n_stops, sizeof(int));
+    if (!names || !initial_waiting || !rem_waiting || !agg_got_off || !agg_boarded) {
+        free(names);
+        free(initial_waiting);
+        free(rem_waiting);
+        free(agg_got_off);
+        free(agg_boarded);
+        cJSON_Delete(req);
+        return STATUS_ERR_NOMEM;
+    }
+
+    int total_waiting = 0;
+    for (size_t i = 0; i < n_stops; i++) {
+        const cJSON *s = cJSON_GetArrayItem(stops_item, (int)i);
+        const cJSON *nm = cJSON_GetObjectItemCaseSensitive(s, "name");
+        const cJSON *wt = cJSON_GetObjectItemCaseSensitive(s, "waiting");
+        if (!cJSON_IsObject(s) || !cJSON_IsString(nm) || !nm->valuestring ||
+            !cJSON_IsNumber(wt) || !isfinite(wt->valuedouble) || wt->valuedouble < 0.0) {
+            free(names);
+            free(initial_waiting);
+            free(rem_waiting);
+            free(agg_got_off);
+            free(agg_boarded);
+            cJSON_Delete(req);
+            return STATUS_ERR_INVALID;
+        }
+        names[i] = nm->valuestring;
+        int w = (int)floor(wt->valuedouble);
+        if (i + 1 < n_stops) {
+            initial_waiting[i] = w;
+            rem_waiting[i] = w;
+            total_waiting += w;
+        } else {
+            /* Destination B is not a pickup stop. */
+            initial_waiting[i] = 0;
+            rem_waiting[i] = 0;
+        }
+    }
+
+    /* Read available reserve buses without modifying the live simulation. */
+    const Sim *sim = app_sim_const(ctx);
+    int reserve_ids[256];
+    int available_reserve = 0;
+    if (sim) {
+        size_t n_buses = sim_bus_count(sim);
+        for (size_t i = 0; i < n_buses && available_reserve < 256; i++) {
+            SimBusInfo bi;
+            memset(&bi, 0, sizeof(bi));
+            if (sim_bus_info(sim, i, &bi) == STATUS_OK &&
+                bi.state == SIM_BUS_RESERVE && bi.pending_route < 0) {
+                reserve_ids[available_reserve++] = bi.id;
+            }
+        }
+    }
+
+    int required = compute_required_buses_sequential(initial_waiting, n_stops, capacity, dropoff_mode);
+    int assigned = required;
+    if (budget < assigned) assigned = budget;
+    if (available_reserve < assigned) assigned = available_reserve;
+    if (assigned < 0) assigned = 0;
+
+    const char *limiting_factor = "capacity";
+    const char *assigned_reason = "Enough buses assigned to clear the planned queues.";
+    if (assigned < required) {
+        if (available_reserve < required && available_reserve <= budget) {
+            limiting_factor = "fleet";
+            assigned_reason = "Fewer buses assigned than required because the fleet has fewer available reserve buses.";
+        } else if (budget < required) {
+            limiting_factor = "budget";
+            assigned_reason = "Fewer buses assigned than required because the bus budget caps dispatch.";
+        }
+    }
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON *bus_ids_arr = cJSON_CreateArray();
+    cJSON *buses_arr = cJSON_CreateArray();
+    cJSON *summary_stops = cJSON_CreateArray();
+    cJSON *totals = cJSON_CreateObject();
+    if (!root || !bus_ids_arr || !buses_arr || !summary_stops || !totals) {
+        cJSON_Delete(root);
+        cJSON_Delete(bus_ids_arr);
+        cJSON_Delete(buses_arr);
+        cJSON_Delete(summary_stops);
+        cJSON_Delete(totals);
+        free(names);
+        free(initial_waiting);
+        free(rem_waiting);
+        free(agg_got_off);
+        free(agg_boarded);
+        cJSON_Delete(req);
+        return STATUS_ERR_NOMEM;
+    }
+
+    int total_picked_up = 0;
+    int total_delivered_to_b = 0;
+    int total_got_off_earlier = 0;
+
+    for (int b = 0; b < assigned; b++) {
+        int bus_id = reserve_ids[b];
+        cJSON_AddItemToArray(bus_ids_arr, cJSON_CreateNumber((double)bus_id));
+        cJSON *bus_obj = cJSON_CreateObject();
+        cJSON *stops_arr = cJSON_CreateArray();
+        cJSON_AddNumberToObject(bus_obj, "bus_id", (double)bus_id);
+        cJSON_AddNumberToObject(bus_obj, "bus_index", (double)(b + 1));
+
+        int onboard = 0;
+        for (size_t i = 0; i < n_stops; i++) {
+            int arrived = onboard;
+            int got_off = 0;
+            int boarded = 0;
+            int leaving = 0;
+            int still = 0;
+            dispatch_step_stop(onboard, rem_waiting[i], capacity, dropoff_mode,
+                               (i == 0), (i + 1 == n_stops),
+                               &got_off, &boarded, &leaving, &still);
+            rem_waiting[i] = still;
+            onboard = leaving;
+            agg_got_off[i] += got_off;
+            agg_boarded[i] += boarded;
+            total_picked_up += boarded;
+            if (i + 1 == n_stops) {
+                total_delivered_to_b += got_off;
+            } else {
+                total_got_off_earlier += got_off;
+            }
+
+            cJSON *st_obj = cJSON_CreateObject();
+            cJSON_AddNumberToObject(st_obj, "idx", (double)i);
+            cJSON_AddStringToObject(st_obj, "name", names[i]);
+            cJSON_AddNumberToObject(st_obj, "arrived_onboard", (double)arrived);
+            cJSON_AddNumberToObject(st_obj, "got_off", (double)got_off);
+            cJSON_AddNumberToObject(st_obj, "boarded", (double)boarded);
+            cJSON_AddNumberToObject(st_obj, "leaving_onboard", (double)leaving);
+            cJSON_AddNumberToObject(st_obj, "still_waiting", (double)still);
+            cJSON_AddItemToArray(stops_arr, st_obj);
+        }
+        cJSON_AddItemToObject(bus_obj, "stops", stops_arr);
+        cJSON_AddItemToArray(buses_arr, bus_obj);
+    }
+
+    int total_still_waiting = 0;
+    for (size_t i = 0; i < n_stops; i++) {
+        if (i + 1 < n_stops) total_still_waiting += rem_waiting[i];
+        cJSON *ss = cJSON_CreateObject();
+        cJSON_AddNumberToObject(ss, "idx", (double)i);
+        cJSON_AddStringToObject(ss, "name", names[i]);
+        cJSON_AddNumberToObject(ss, "initial_waiting", (double)initial_waiting[i]);
+        cJSON_AddNumberToObject(ss, "total_got_off", (double)agg_got_off[i]);
+        cJSON_AddNumberToObject(ss, "total_boarded", (double)agg_boarded[i]);
+        cJSON_AddNumberToObject(ss, "still_waiting", (double)rem_waiting[i]);
+        cJSON_AddItemToArray(summary_stops, ss);
+    }
+
+    cJSON_AddBoolToObject(root, "simulated_preview", 1);
+    cJSON_AddStringToObject(root, "service", service_item->valuestring);
+    cJSON_AddStringToObject(root, "destination", names[n_stops - 1]);
+    cJSON_AddNumberToObject(root, "stop_count", (double)n_stops);
+    cJSON_AddStringToObject(root, "dropoff_mode", dropoff_mode);
+    cJSON_AddNumberToObject(root, "capacity", (double)capacity);
+    cJSON_AddNumberToObject(root, "required", (double)required);
+    cJSON_AddNumberToObject(root, "budget", (double)budget);
+    cJSON_AddNumberToObject(root, "available_reserve", (double)available_reserve);
+    cJSON_AddNumberToObject(root, "assigned", (double)assigned);
+    cJSON_AddStringToObject(root, "limiting_factor", limiting_factor);
+    cJSON_AddStringToObject(root, "assigned_reason", assigned_reason);
+    cJSON_AddItemToObject(root, "assigned_bus_ids", bus_ids_arr);
+    cJSON_AddItemToObject(root, "buses", buses_arr);
+    cJSON_AddItemToObject(root, "summary_stops", summary_stops);
+
+    cJSON_AddNumberToObject(totals, "waiting", (double)total_waiting);
+    cJSON_AddNumberToObject(totals, "picked_up", (double)total_picked_up);
+    cJSON_AddNumberToObject(totals, "delivered_to_b", (double)total_delivered_to_b);
+    cJSON_AddNumberToObject(totals, "got_off_earlier", (double)total_got_off_earlier);
+    cJSON_AddNumberToObject(totals, "still_waiting", (double)total_still_waiting);
+    cJSON_AddBoolToObject(totals, "balanced_demand",
+                          total_waiting == total_picked_up + total_still_waiting);
+    cJSON_AddBoolToObject(totals, "balanced_riders",
+                          total_picked_up == total_delivered_to_b + total_got_off_earlier);
+    cJSON_AddItemToObject(root, "totals", totals);
+
+    free(names);
+    free(initial_waiting);
+    free(rem_waiting);
+    free(agg_got_off);
+    free(agg_boarded);
+    cJSON_Delete(req);
+    return print_and_free(root, out);
+}
+
+typedef struct LlCollectCtx {
+    cJSON *nodes_arr;
+    char *traversal;
+    size_t trav_len;
+    size_t trav_cap;
+    size_t index;
+    size_t total;
+    int error;
+} LlCollectCtx;
+
+static int ll_append_str(LlCollectCtx *c, const char *s) {
+    if (!c || !s || c->error) return 0;
+    size_t add = strlen(s);
+    if (c->trav_len + add + 1U > c->trav_cap) {
+        size_t new_cap = (c->trav_cap == 0) ? 256U : c->trav_cap * 2U;
+        while (new_cap < c->trav_len + add + 1U) new_cap *= 2U;
+        char *tmp = (char *)realloc(c->traversal, new_cap);
+        if (!tmp) {
+            c->error = 1;
+            return 0;
+        }
+        c->traversal = tmp;
+        c->trav_cap = new_cap;
+    }
+    memcpy(c->traversal + c->trav_len, s, add);
+    c->trav_len += add;
+    c->traversal[c->trav_len] = '\0';
+    return 1;
+}
+
+static void ll_collect_visit(void *item, void *user_ctx) {
+    LlCollectCtx *c = (LlCollectCtx *)user_ctx;
+    const char *name = (const char *)item;
+    if (!c || !name || c->error) return;
+
+    size_t i = c->index;
+    int is_head = (i == 0);
+    int is_tail = (i + 1U == c->total);
+
+    if (i > 0) (void)ll_append_str(c, " \xe2\x86\x92 "); /* UTF-8 → */
+    (void)ll_append_str(c, name);
+    if (is_head && is_tail) {
+        (void)ll_append_str(c, " (head, tail)");
+    } else if (is_head) {
+        (void)ll_append_str(c, " (head)");
+    } else if (is_tail) {
+        (void)ll_append_str(c, " (tail)");
+    }
+
+    cJSON *node = cJSON_CreateObject();
+    if (!node) {
+        c->error = 1;
+        return;
+    }
+    cJSON_AddNumberToObject(node, "index", (double)i);
+    cJSON_AddStringToObject(node, "name", name);
+    cJSON_AddBoolToObject(node, "is_head", is_head);
+    cJSON_AddBoolToObject(node, "is_tail", is_tail);
+    cJSON_AddItemToArray(c->nodes_arr, node);
+    c->index++;
+}
+
+Status api_json_linkedlist_route(AppCtx *ctx, const char *body, char **out) {
+    (void)ctx;
+    if (!body || !out) return STATUS_ERR_NULL;
+    *out = NULL;
+
+    cJSON *req = cJSON_ParseWithOpts(body, NULL, 1);
+    if (!req || !cJSON_IsObject(req)) {
+        cJSON_Delete(req);
+        return STATUS_ERR_INVALID;
+    }
+    const cJSON *stops_item = cJSON_GetObjectItemCaseSensitive(req, "stops");
+    if (!cJSON_IsArray(stops_item)) {
+        cJSON_Delete(req);
+        return STATUS_ERR_INVALID;
+    }
+    size_t n = (size_t)cJSON_GetArraySize(stops_item);
+    if (n < 1 || n > 256) {
+        cJSON_Delete(req);
+        return STATUS_ERR_INVALID;
+    }
+
+    LinkedList *list = ll_create(free);
+    if (!list) {
+        cJSON_Delete(req);
+        return STATUS_ERR_NOMEM;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        const cJSON *el = cJSON_GetArrayItem(stops_item, (int)i);
+        if (!cJSON_IsString(el) || !el->valuestring || el->valuestring[0] == '\0') {
+            ll_destroy(list);
+            cJSON_Delete(req);
+            return STATUS_ERR_INVALID;
+        }
+        size_t len = strlen(el->valuestring);
+        char *copy = (char *)malloc(len + 1U);
+        if (!copy) {
+            ll_destroy(list);
+            cJSON_Delete(req);
+            return STATUS_ERR_NOMEM;
+        }
+        memcpy(copy, el->valuestring, len + 1U);
+        if (ll_append(list, copy) != STATUS_OK) {
+            free(copy);
+            ll_destroy(list);
+            cJSON_Delete(req);
+            return STATUS_ERR_NOMEM;
+        }
+    }
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON *nodes_arr = cJSON_CreateArray();
+    if (!root || !nodes_arr) {
+        cJSON_Delete(root);
+        cJSON_Delete(nodes_arr);
+        ll_destroy(list);
+        cJSON_Delete(req);
+        return STATUS_ERR_NOMEM;
+    }
+
+    LlCollectCtx col;
+    memset(&col, 0, sizeof(col));
+    col.nodes_arr = nodes_arr;
+    col.total = ll_size(list);
+    ll_foreach(list, ll_collect_visit, &col);
+    if (!col.error) {
+        (void)ll_append_str(&col, " \xe2\x86\x92 NULL");
+    }
+
+    if (col.error) {
+        free(col.traversal);
+        cJSON_Delete(nodes_arr);
+        cJSON_Delete(root);
+        ll_destroy(list);
+        cJSON_Delete(req);
+        return STATUS_ERR_NOMEM;
+    }
+
+    /* Link each node's `next` field from the traversed node order. */
+    for (size_t i = 0; i < col.index; i++) {
+        cJSON *cur = cJSON_GetArrayItem(nodes_arr, (int)i);
+        if (i + 1U < col.index) {
+            cJSON *nxt = cJSON_GetArrayItem(nodes_arr, (int)(i + 1U));
+            const cJSON *nxt_name = cJSON_GetObjectItemCaseSensitive(nxt, "name");
+            cJSON_AddStringToObject(cur, "next", nxt_name ? nxt_name->valuestring : "");
+        } else {
+            cJSON_AddNullToObject(cur, "next");
+        }
+    }
+
+    cJSON_AddStringToObject(root, "source", "c_linkedlist");
+    cJSON_AddNumberToObject(root, "size", (double)ll_size(list));
+    cJSON_AddStringToObject(root, "traversal", col.traversal ? col.traversal : "NULL");
+    cJSON_AddItemToObject(root, "nodes", nodes_arr);
+
+    free(col.traversal);
+    ll_destroy(list);
+    cJSON_Delete(req);
     return print_and_free(root, out);
 }

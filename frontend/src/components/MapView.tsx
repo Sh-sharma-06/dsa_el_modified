@@ -200,23 +200,28 @@ function PanController() {
 
 interface RouteGeometryLayerInnerProps {
   geometry: GeometryResponse | null;
+  routeFilter?: number | null;
 }
 
 const RouteGeometryLayerInner = memo(
-  function RouteGeometryLayerInner({ geometry }: RouteGeometryLayerInnerProps) {
+  function RouteGeometryLayerInner({ geometry, routeFilter = null }: RouteGeometryLayerInnerProps) {
     if (!geometry) {
       return null;
     }
+    const visibleLegs =
+      routeFilter === null
+        ? geometry.legs
+        : geometry.legs.filter((leg) => leg.route === routeFilter);
     return (
       <>
-        {geometry.legs.map((leg) => (
+        {visibleLegs.map((leg) => (
           <Polyline
             key={`leg-${leg.route}-${leg.leg}`}
             positions={leg.path}
             pathOptions={{
               color: routeColor(leg.route),
-              weight: 3,
-              opacity: 0.78,
+              weight: routeFilter !== null ? 5 : 3,
+              opacity: routeFilter !== null ? 1 : 0.85,
             }}
           />
         ))}
@@ -253,9 +258,9 @@ const RouteGeometryLayerInner = memo(
     (prev.geometry === null) === (next.geometry === null),
 );
 
-function RouteGeometryLayer() {
+function RouteGeometryLayer({ routeFilter = null }: { routeFilter?: number | null }) {
   const { geometry } = useMapState();
-  return <RouteGeometryLayerInner geometry={geometry} />;
+  return <RouteGeometryLayerInner geometry={geometry} routeFilter={routeFilter} />;
 }
 
 function SelectedBlockDetourLayerInner({
@@ -544,7 +549,7 @@ function createStopPopupHandle(
   };
 }
 
-function StopMarkersLayer() {
+function StopMarkersLayer({ routeFilter = null }: { routeFilter?: number | null }) {
   const map = useMap();
   const {
     stops,
@@ -578,7 +583,9 @@ function StopMarkersLayer() {
     }
 
     const active = new Set<number>();
-    for (const stop of stops) {
+    const visibleStops =
+      routeFilter === null ? stops : stops.filter((s) => s.route === routeFilter);
+    for (const stop of visibleStops) {
       active.add(stop.idx);
       const isSelected = selectedStopIdx === stop.idx;
       const style: L.CircleMarkerOptions = {
@@ -619,6 +626,7 @@ function StopMarkersLayer() {
   }, [
     map,
     stops,
+    routeFilter,
     selectedStopIdx,
     getLatestTelemetry,
     refreshStops,
@@ -901,7 +909,55 @@ function MapToastOverlay() {
  * Interactive Leaflet map wrapped in React.memo and decoupled from 1 Hz state
  * updates so polling does not trigger React commits in the map tree.
  */
-export const MapView = memo(function MapView() {
+function MapResizeInvalidator() {
+  const map = useMap();
+  useEffect(() => {
+    const container = map.getContainer();
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => map.invalidateSize())
+        : null;
+    ro?.observe(container);
+    const t = window.setTimeout(() => map.invalidateSize(), 120);
+    return () => {
+      ro?.disconnect();
+      window.clearTimeout(t);
+    };
+  }, [map]);
+  return null;
+}
+
+function FitBoundsOnRouteFilter({ routeFilter }: { routeFilter: number | null }) {
+  const map = useMap();
+  const { geometry, stops } = useMapState();
+  const prevRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (prevRef.current === routeFilter) return;
+    prevRef.current = routeFilter;
+    const pts: L.LatLngTuple[] = [];
+    if (routeFilter !== null && geometry) {
+      for (const leg of geometry.legs) {
+        if (leg.route === routeFilter) {
+          for (const p of leg.path) pts.push(p);
+        }
+      }
+    } else if (stops.length > 0) {
+      for (const s of stops) pts.push([s.lat, s.lng]);
+    }
+    if (pts.length > 1) {
+      map.fitBounds(L.latLngBounds(pts), { padding: [32, 32], maxZoom: 15 });
+    }
+  }, [map, routeFilter, geometry, stops]);
+  return null;
+}
+
+export const MapView = memo(function MapView({
+  routeFilter = null,
+  compactMarkers = false,
+}: {
+  routeFilter?: number | null;
+  compactMarkers?: boolean;
+} = {}) {
   return (
     <div className="map-wrapper" data-testid="map-view">
       <MapToastProvider>
@@ -913,16 +969,18 @@ export const MapView = memo(function MapView() {
           >
             <TileLayer
               url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-              attribution="(c) OpenStreetMap contributors"
+              attribution="© OpenStreetMap contributors"
             />
+            <MapResizeInvalidator />
             <FitBoundsOnStops />
+            <FitBoundsOnRouteFilter routeFilter={routeFilter} />
             <PanController />
-            <RouteGeometryLayer />
+            <RouteGeometryLayer routeFilter={routeFilter} />
             <SelectedBlockDetourLayer />
             <OptimizedPathLayer />
-            <StopMarkersLayer />
+            <StopMarkersLayer routeFilter={routeFilter} />
             <RoadModeMapLayer />
-            <BusLayer />
+            <BusLayer routeFilter={routeFilter} compactMarkers={compactMarkers} />
           </MapContainer>
           <RoadModeOverlay />
           <MapToastOverlay />

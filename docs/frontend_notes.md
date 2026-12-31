@@ -73,7 +73,7 @@ Run against the real server at speed `60`:
 - [ ] Turn **Select road** mode on, click a road, block it with reason **Flood** and `30` minutes duration, inspect the impact table (`takes effect at HH:MM`), see the red blocked segment on the map, and confirm the block ends automatically after 30 simulated minutes.
 - [ ] Open **Flow** and verify top destinations and the route origin-destination heatmap render with cumulative counts.
 - [ ] Open **Wait track** and watch the mean-wait, waiting-passenger, and full-bus-event series update as slices complete.
-- [ ] Verify any bus at `54` of `60` load displays the **`near full`** badge on its marker, popup, and in the Dashboard KPI count.
+- [ ] Verify any bus at `36` of `40` load displays the **`near full`** badge on its marker, popup, and in the Dashboard KPI count.
 
 ## Human Demo Walkthrough Checklist
 See [docs/DEMO.md](file:///home/prabhashetty/transport/docs/DEMO.md) for the complete 11-step live demonstration script and safety checklist.
@@ -97,5 +97,12 @@ Use the demand controls to change nowcasting or matrix/live A* routing. The char
 | Force queue-aware allocation | POST /api/allocate |
 
 **Operator checklist.** Open Crowd lab and inject demand. Force a queue-aware allocation in Controls. In AI decisions inspect the route deltas, select an executed move and confirm its map highlight. Switch between matrix and A*, and verify the explanation matches the recorded move. Toggle nowcasting and compare the bars to 1. Check that a rejected settings change displays its server error.
+
+## Crowd planner, Fleet dispatch preview & Linked-list view
+- **Shared 40-seat capacity**: Frontend reads `capacity` from `GET /api/config` (`DEFAULT_BUS_CAPACITY = 40`).
+- **One C drop-off calculation**: `BengaluruRoutes.tsx` queries `POST /api/dispatch/preview` for every candidate route (keyed uniquely per `RouteService` object) using `dropoff_mode` (`"none"` default = everyone rides to destination, `"pct80"`, `"fixed1"`, `"fixed2"`), feeding `totals.picked_up`, `required`, and `still_waiting` into `selectBestRoute`, the top summary strip, the candidate table, and the **“Why this one?”** bars. Shows `Recalculating…` while previews load and an honest offline notice if unreachable.
+- **Map colours**: Defined once in `CandidateRouteLegend.tsx` (`#095db3` solid recommended weight `7`, `#ea580c` dashed original, `#7b2cbf` / `#0f766e` / `#c2255c` dashed other options, `#dc2626` solid blocked road).
+- **Animated dispatch preview**: `DispatchPlanPreview.tsx` keeps the applied plan across tab switches, warns when out of date, renders a preview map with **Play**, **Pause**, and **Restart**, places each animated bus at the stop's mapped coordinate (`resolveBusStopPosition`), and highlights the matching table row.
+- **Linked-list bar**: `RouteLinkedListBar.tsx` fetches `POST /api/linkedlist/route` (built with `backend/src/linkedlist.c`), scrolls inside its own box, highlights clicked nodes/arrows/next stops, and keeps the full text traversal in a collapsed **Show full list** section.
 
 The current server omits capacity from both state and config, and supplies it in GET /api/bus/0. Its fleet shares one configured capacity. The UI prefers each bus's reported capacity, then the fleet capacity. If the current server supplies neither, the map shows the passenger count alone. The older T9 server uses the original fixed 60-seat capacity.

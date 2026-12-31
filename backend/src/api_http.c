@@ -253,6 +253,29 @@ static int api_request_handler(struct mg_connection *conn, void *cbdata) {
         return 200;
     }
 
+    if (strcmp(uri, "/api/traffic/flow") == 0) {
+        if (!is_get) {
+            return send_error_response(conn, 405, origin, "GET, OPTIONS",
+                                       "method_not_allowed", "GET required");
+        }
+        char point_buf[64];
+        int p = query_param_get(ri->query_string, "point", point_buf, sizeof(point_buf));
+        if (p != 1) {
+            return send_error_response(conn, 400, origin, NULL,
+                                       "invalid_argument", "Choose a point in Bengaluru.");
+        }
+        int status_code = 500;
+        char *body = NULL;
+        Status st = api_json_traffic_flow(point_buf, &status_code, &body);
+        if (st != STATUS_OK || !body) {
+            free(body);
+            return send_error_response(conn, 500, origin, NULL, "internal", "traffic lookup failed");
+        }
+        send_json_response(conn, status_code, origin, NULL, body);
+        free(body);
+        return status_code;
+    }
+
     if (strcmp(uri, "/api/scenario") == 0) {
         if (!is_post) {
             return send_error_response(conn, 405, origin, "POST, OPTIONS",
@@ -294,7 +317,11 @@ static int api_request_handler(struct mg_connection *conn, void *cbdata) {
         Status (*handler)(AppCtx *, const char *, char **);
     } crowd_actions[] = {
         {"/api/multiplier", api_json_multiplier}, {"/api/drill", api_json_drill},
-        {"/api/sim/ride", api_json_ride}, {"/api/config/sim", api_json_sim_config}
+        {"/api/sim/ride", api_json_ride}, {"/api/config/sim", api_json_sim_config},
+        {"/api/replay/compare", api_json_replay_compare},
+        {"/api/planner/route", api_json_planner_route},
+        {"/api/dispatch/preview", api_json_dispatch_preview},
+        {"/api/linkedlist/route", api_json_linkedlist_route}
     };
     for (size_t i=0;i<sizeof(crowd_actions)/sizeof(crowd_actions[0]);i++) {
         if (strcmp(uri,crowd_actions[i].uri)) continue;
@@ -319,6 +346,7 @@ static int api_request_handler(struct mg_connection *conn, void *cbdata) {
         EP_GEOMETRY,
         EP_STATE,
         EP_BUS,
+        EP_BUS_TIMELINE,
         EP_SCHEDULE,
         EP_TREE,
         EP_FORECAST,
@@ -346,7 +374,14 @@ static int api_request_handler(struct mg_connection *conn, void *cbdata) {
     else if (strcmp(uri, "/api/routes") == 0) ep = EP_ROUTES;
     else if (strcmp(uri, "/api/geometry") == 0) ep = EP_GEOMETRY;
     else if (strcmp(uri, "/api/state") == 0) ep = EP_STATE;
-    else if (strncmp(uri, "/api/bus/", 9) == 0) ep = EP_BUS;
+    else if (strncmp(uri, "/api/bus/", 9) == 0) {
+        size_t ulen = strlen(uri);
+        if (ulen > 18 && strcmp(uri + ulen - 9, "/timeline") == 0) {
+            ep = EP_BUS_TIMELINE;
+        } else {
+            ep = EP_BUS;
+        }
+    }
     else if (strcmp(uri, "/api/schedule") == 0) ep = EP_SCHEDULE;
     else if (strcmp(uri, "/api/tree") == 0) ep = EP_TREE;
     else if (strcmp(uri, "/api/demand/forecast") == 0) ep = EP_FORECAST;
@@ -404,6 +439,19 @@ static int api_request_handler(struct mg_connection *conn, void *cbdata) {
             return send_error_response(conn, 400, origin, NULL,
                                        "invalid_argument", "invalid bus id");
         }
+    } else if (ep == EP_BUS_TIMELINE) {
+        char id_buf[32];
+        size_t id_len = strlen(uri + 9) - 9U;
+        if (id_len == 0U || id_len >= sizeof(id_buf)) {
+            return send_error_response(conn, 400, origin, NULL,
+                                       "invalid_argument", "invalid bus id");
+        }
+        memcpy(id_buf, uri + 9, id_len);
+        id_buf[id_len] = '\0';
+        if (api_parse_int_strict(id_buf, 0, INT_MAX, &bus_id) != STATUS_OK) {
+            return send_error_response(conn, 400, origin, NULL,
+                                       "invalid_argument", "invalid bus id");
+        }
     } else if (ep == EP_SCHEDULE) {
         char qbuf[64];
         int p = query_param_get(ri->query_string, "from", qbuf, sizeof(qbuf));
@@ -457,6 +505,7 @@ static int api_request_handler(struct mg_connection *conn, void *cbdata) {
         case EP_GEOMETRY: st = api_json_geometry(app, &resp); break;
         case EP_STATE:    st = api_json_state(app, &resp); break;
         case EP_BUS:      st = api_json_bus(app, bus_id, &resp); break;
+        case EP_BUS_TIMELINE: st = api_json_bus_timeline(app, bus_id, &resp); break;
         case EP_SCHEDULE: st = api_json_schedule(app, has_from, from_min,
                                                  has_to, to_min, has_route, route_id, &resp); break;
         case EP_TREE:     st = api_json_tree(app, &resp); break;

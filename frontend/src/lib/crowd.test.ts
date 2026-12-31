@@ -41,7 +41,7 @@ describe('roads and telemetry',()=>{
   it('finds matrix maximum',()=>expect(matrixMax([[0,5,0],[0,0,3],[2,0,0]])).toBe(5));
   it('orders destinations and caps at ten',()=>{const list=Array.from({length:13},(_,i)=>({stop:12-i,name:'',count:i<2?8:1}));expect(topDestinations(list,10).map(d=>d.stop)).toEqual([11,12,0,1,2,3,4,5,6,7])});
   it('merges asynchronous route slices in minutes',()=>{const pt=(t_min:number)=>({t_min,mean_wait_s:60,boarded:2});expect(routeSeriesRows([{route:0,points:[pt(390),pt(405)]},{route:1,points:[pt(405)]}])).toEqual([{t_min:390,r0:1,r1:null},{t_min:405,r0:1,r1:1}])});
-  it.each([[54,60,.9,true],[53,60,53/60,false],[60,60,1,true],[10,0,0,false]] as const)('load %s/%s',(load,cap,fraction,near)=>{expect(loadFraction(load,cap)).toBe(fraction);expect(isNearFull(load,cap)).toBe(near)});
+  it.each([[36,40,.9,true],[35,40,35/40,false],[40,40,1,true],[10,0,0,false]] as const)('load %s/%s',(load,cap,fraction,near)=>{expect(loadFraction(load,cap)).toBe(fraction);expect(isNearFull(load,cap)).toBe(near)});
 });
 describe('strict T9 response contracts',()=>{
   it.each([

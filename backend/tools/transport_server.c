@@ -56,6 +56,9 @@ static int parse_policy(const char *s, SimPolicy *out) {
 
 int main(int argc, char **argv) {
     env_load_default();
+    const char *tt_key = getenv("TOMTOM_API_KEY");
+    printf("TomTom key: %s\n", (tt_key && tt_key[0] != '\0') ? "found" : "missing");
+    fflush(stdout);
 
     AppOptions opt;
     app_options_default(&opt);
