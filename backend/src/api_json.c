@@ -2236,7 +2236,7 @@ Status api_json_decision(const AppCtx *ctx, char **out) {
     cJSON_AddNumberToObject(root, "proxy_cur", info.proxy_cur);
     cJSON_AddNumberToObject(root, "proxy_new", info.proxy_new);
     cJSON_AddNumberToObject(root, "improvement",
-        info.proxy_cur ? (info.proxy_cur - info.proxy_new) / info.proxy_cur : 0.0);
+        info.proxy_cur != 0.0 ? (info.proxy_cur - info.proxy_new) / info.proxy_cur : 0.0);
     cJSON_AddNumberToObject(root, "hysteresis", app_sim_config(ctx)->realloc_hysteresis);
     return print_and_free(root, out);
 }
